@@ -4,10 +4,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { TANZANIA_CITIES, findNearestCity } from '@/utils/cities';
+import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
 import { mockListings } from '@/data/mockListings';
 import { apiService } from '@/lib/api';
 import { adaptListing, type BackendListing } from '@/lib/listingAdapter';
+import { useSearchStore } from '@/store/searchStore';
 import { Listing } from '@/types/listing';
 import CitySlide from './CitySlide';
 
@@ -39,10 +40,26 @@ export default function CitySlider() {
     };
   }, []);
 
-  // Detect user's nearest city
+  // Detect user's nearest city (respect manual override if saved)
+  const setSearchLocation = useSearchStore((s) => s.setLocation);
+
   useEffect(() => {
+    const savedCityName =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('nyumbalink_preferred_city')
+        : null;
+    if (savedCityName) {
+      const savedCity = getCityByName(savedCityName);
+      if (savedCity) {
+        setUserCity(savedCity.name);
+        const index = TANZANIA_CITIES.findIndex((c) => c.name === savedCity.name);
+        if (index >= 0) setActiveIndex(index);
+        setSearchLocation({ lat: savedCity.lat, lng: savedCity.lng });
+        return;
+      }
+    }
+
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      // Default to Dar es Salaam
       setUserCity('Dar es Salaam');
       return;
     }
@@ -61,13 +78,25 @@ export default function CitySlider() {
         }
       },
       () => {
-        // Default to Dar es Salaam
         setUserCity('Dar es Salaam');
         const index = TANZANIA_CITIES.findIndex((c) => c.name === 'Dar es Salaam');
         if (index >= 0) setActiveIndex(index);
-      }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
-  }, []);
+  }, [setSearchLocation]);
+
+  const handleCitySelect = (cityName: string) => {
+    const city = getCityByName(cityName);
+    if (!city) return;
+    setUserCity(city.name);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('nyumbalink_preferred_city', city.name);
+    }
+    const index = TANZANIA_CITIES.findIndex((c) => c.name === city.name);
+    if (index >= 0) setActiveIndex(index);
+    setSearchLocation({ lat: city.lat, lng: city.lng });
+  };
 
   // Auto-rotate
   useEffect(() => {
@@ -94,12 +123,14 @@ export default function CitySlider() {
     setActiveIndex(index);
   }, []);
 
-  // ✅ CRITICAL: Filter listings by city name
+  // ✅ CRITICAL: Filter listings by city OR region name (so e.g. Njiro in Arusha region appears under Arusha)
   const getListingsForCity = (cityName: string): Listing[] => {
+    const target = cityName.toLowerCase();
     return allListings
       .filter(
         (listing) =>
-          listing.city?.toLowerCase() === cityName.toLowerCase()
+          listing.city?.toLowerCase() === target ||
+          listing.region?.toLowerCase() === target
       )
       .sort((a, b) => {
         // Sort by featured first, then by rating
@@ -137,7 +168,7 @@ export default function CitySlider() {
         </motion.div>
       </AnimatePresence>
 
-      {/* User Location Badge */}
+      {/* User Location Badge + Manual City Selector */}
       {userCity && (
         <motion.div
           initial={{ opacity: 0, y: -20 }}
@@ -146,9 +177,19 @@ export default function CitySlider() {
           className="absolute top-6 left-6 z-20 flex items-center gap-2 px-4 py-2 rounded-full bg-white/20 backdrop-blur-xl border border-white/30"
         >
           <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-          <span className="text-white text-sm font-medium">
-            Your area: {userCity}
-          </span>
+          <span className="text-white text-sm font-medium">Your area:</span>
+          <select
+            aria-label="Select your city"
+            value={userCity}
+            onChange={(e) => handleCitySelect(e.target.value)}
+            className="bg-transparent text-white text-sm font-semibold outline-none cursor-pointer"
+          >
+            {TANZANIA_CITIES.map((c) => (
+              <option key={c.name} value={c.name} className="text-gray-900">
+                {c.name}
+              </option>
+            ))}
+          </select>
         </motion.div>
       )}
 

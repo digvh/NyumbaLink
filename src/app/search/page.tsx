@@ -4,7 +4,8 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { Search, SlidersHorizontal, MapPin, LocateFixed } from 'lucide-react';
+import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
 import { useQuery } from '@tanstack/react-query';
 import { apiService } from '@/lib/api';
 import { useSearchStore } from '@/store/searchStore';
@@ -150,6 +151,17 @@ export default function SearchPage() {
 
   useEffect(() => {
     if (location) return;
+    const savedCityName =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('nyumbalink_preferred_city')
+        : null;
+    if (savedCityName) {
+      const savedCity = getCityByName(savedCityName);
+      if (savedCity) {
+        setLocation({ lat: savedCity.lat, lng: savedCity.lng });
+        return;
+      }
+    }
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) =>
@@ -157,12 +169,47 @@ export default function SearchPage() {
             lat: position.coords.latitude,
             lng: position.coords.longitude,
           }),
-        () => setLocation({ lat: -6.7924, lng: 39.2083 })
+        () => setLocation({ lat: -6.7924, lng: 39.2083 }),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     } else {
       setLocation({ lat: -6.7924, lng: 39.2083 });
     }
   }, [location, setLocation]);
+
+  const activeCityName = location
+    ? findNearestCity(location.lat, location.lng).name
+    : 'Dar es Salaam';
+
+  const handleSelectCity = (cityName: string) => {
+    const city = getCityByName(cityName);
+    if (!city) return;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('nyumbalink_preferred_city', city.name);
+    }
+    setLocation({ lat: city.lat, lng: city.lng });
+  };
+
+  const handleUseMyGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const nearest = findNearestCity(
+          position.coords.latitude,
+          position.coords.longitude
+        );
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('nyumbalink_preferred_city', nearest.name);
+        }
+        setLocation({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+      },
+      undefined,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
@@ -282,6 +329,33 @@ export default function SearchPage() {
               <GlassButton variant="gradient" size="md" onClick={toggleCurrency}>
                 {currency}
               </GlassButton>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 mb-3 text-xs">
+              <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+                <MapPin className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Location:</span>
+                <select
+                  aria-label="Select search city"
+                  value={activeCityName}
+                  onChange={(e) => handleSelectCity(e.target.value)}
+                  className="bg-white/60 dark:bg-gray-800/60 border border-white/30 dark:border-white/10 rounded-lg px-2 py-1 font-semibold text-gray-900 dark:text-white outline-none cursor-pointer"
+                >
+                  {TANZANIA_CITIES.map((c) => (
+                    <option key={c.name} value={c.name} className="text-gray-900">
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleUseMyGps}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-medium transition"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                Use GPS
+              </button>
             </div>
 
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
