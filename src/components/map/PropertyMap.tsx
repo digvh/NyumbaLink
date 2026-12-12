@@ -19,19 +19,46 @@ interface PropertyMapProps {
 
 const DEFAULT_CENTER: [number, number] = [-6.7924, 39.2083]; // Dar es Salaam
 
-function createMarkerIcon(selected: boolean) {
-  const color = selected ? '#f43f5e' : '#6366f1';
+function getCategoryColor(category: Listing['category']): string {
+  switch (category) {
+    case 'HOTEL':
+    case 'LODGE':
+      return '#3b82f6'; // glowing blue
+    case 'SELF_CONTAINED_ROOM':
+      return '#10b981'; // glowing green
+    case 'LAND':
+      return '#f59e0b'; // glowing amber
+    case 'RESTAURANT':
+    case 'BAR':
+      return '#ec4899'; // glowing rose
+    default:
+      return '#6366f1';
+  }
+}
+
+function createMarkerIcon(selected: boolean, category: Listing['category']) {
+  const color = selected ? '#f43f5e' : getCategoryColor(category);
   const size = selected ? 20 : 16;
   return L.divIcon({
     className: '',
-    html: `<div style="
-      width: ${size}px; height: ${size}px;
-      border-radius: 9999px;
-      background: ${color};
-      border: 3px solid #ffffff;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-      transition: all 0.2s ease;
-    "></div>`,
+    html: `<div style="position:relative;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;">
+      <span class="nyumba-pin-ring" style="
+        position:absolute;
+        inset:0;
+        border-radius:9999px;
+        background:${color};
+      "></span>
+      <span style="
+        position:relative;
+        width:${size}px;height:${size}px;
+        border-radius:9999px;
+        background:${color};
+        border:3px solid #ffffff;
+        box-shadow:0 4px 12px rgba(0,0,0,0.4);
+        transition:all 0.2s ease;
+        display:block;
+      "></span>
+    </div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2 - 2],
@@ -141,7 +168,7 @@ export default function PropertyMap({
           <Marker
             key={listing.id}
             position={[listing.latitude, listing.longitude]}
-            icon={createMarkerIcon(selected)}
+            icon={createMarkerIcon(selected, listing.category)}
             eventHandlers={{ click: () => onSelectListing(listing.id) }}
           >
                         <Popup>
