@@ -1,7 +1,7 @@
 // src/app/navigate/page.tsx
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -26,6 +26,14 @@ const NavigationMap = dynamic(() => import('@/components/map/NavigationMap'), {
 });
 
 export default function NavigatePage() {
+  return (
+    <Suspense fallback={<Loading text="Loading navigation..." />}>
+      <NavigateContent />
+    </Suspense>
+  );
+}
+
+function NavigateContent() {
   const searchParams = useSearchParams();
   const toId = searchParams.get('to');
   const listing = toId ? findMockListing(toId) : undefined;

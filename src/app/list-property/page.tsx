@@ -1,7 +1,7 @@
 // src/app/list-property/page.tsx
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -159,6 +159,20 @@ const toOptionalNumber = (v: unknown): number | undefined => {
 // ------------------------------------------------------------------
 
 export default function ListPropertyPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+        </div>
+      }
+    >
+      <ListPropertyContent />
+    </Suspense>
+  );
+}
+
+function ListPropertyContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get('edit');
