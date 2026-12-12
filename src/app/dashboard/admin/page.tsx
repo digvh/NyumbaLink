@@ -299,12 +299,27 @@ export default function AdminDashboardPage() {
           >
             <GlassCard
               padding="md"
-              className="bg-gradient-to-br from-slate-600/5 to-gray-800/5 border-slate-500/20"
+              className="bg-gradient-to-br from-slate-600/5 to-gray-800/5 border-slate-500/20 flex flex-wrap items-center justify-between gap-3"
             >
-              <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
-                More admin tools — user management, listing moderation, report
-                handling, and revenue analytics — are being built next.
+              <p className="text-xs text-gray-600 dark:text-gray-400">
+                Manage platform commissions, payment gateways (AzamPay & Pesapal), driver approvals, and account security.
               </p>
+              <div className="flex items-center gap-3 text-xs font-semibold">
+                <Link
+                  href="/dashboard/settings"
+                  className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Account Settings →
+                </Link>
+                {user.role === 'SUPER_ADMIN' && (
+                  <Link
+                    href="/dashboard/super-admin"
+                    className="text-purple-600 dark:text-purple-400 hover:underline"
+                  >
+                    Super Admin Console →
+                  </Link>
+                )}
+              </div>
             </GlassCard>
           </motion.div>
         </>

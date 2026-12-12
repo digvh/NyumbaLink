@@ -1,23 +1,28 @@
 // src/app/dashboard/owner/messages/page.tsx
 'use client';
 
-import GlassCard from '@/components/ui/GlassCard';
+import Link from 'next/link';
+import { Sparkles, ArrowRight } from 'lucide-react';
+import MessagesPage from '@/app/dashboard/messages/page';
 
 export default function OwnerMessagesPage() {
   return (
-    <div className="max-w-4xl mx-auto">
-      <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-6">
-        Messages
-      </h1>
-      <GlassCard padding="lg" className="text-center py-16">
-        <div className="text-6xl mb-4">💬</div>
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-          Coming Soon
-        </h2>
-        <p className="text-gray-600 dark:text-gray-400">
-          Our real-time messaging system is under construction.
-        </p>
-      </GlassCard>
+    <div className="space-y-4">
+      <div className="max-w-6xl mx-auto rounded-2xl bg-gradient-to-r from-indigo-500/10 to-purple-500/10 border border-indigo-500/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+          <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
+          <span>
+            Want AI to draft or auto-reply to guest inquiries on WhatsApp, SMS, and Email?
+          </span>
+        </div>
+        <Link
+          href="/dashboard/owner/agent"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+        >
+          Configure AI Co-Pilot <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </div>
+      <MessagesPage />
     </div>
   );
 }

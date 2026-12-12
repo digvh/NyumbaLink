@@ -85,6 +85,16 @@ export const apiService = {
   // ---------- Common ----------
   refresh: (data: { refreshToken: string }) => api.post('/auth/refresh', data),
   getCurrentUser: () => api.get('/auth/me'),
+  updateProfile: (data: {
+    name?: string;
+    phone?: string;
+    email?: string;
+    avatarUrl?: string;
+    preferredLanguage?: 'en' | 'sw';
+    preferredCurrency?: 'TZS' | 'USD';
+  }) => api.put('/auth/profile', data),
+  changePassword: (data: { currentPassword?: string; newPassword: string }) =>
+    api.put('/auth/change-password', data),
   becomeOwner: () => api.post('/auth/become-owner'),
 
   // ---------- Listings ----------

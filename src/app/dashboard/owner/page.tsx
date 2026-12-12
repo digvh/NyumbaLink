@@ -57,7 +57,7 @@ export default function OwnerDashboardPage() {
       router.replace('/login');
       return;
     }
-    if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
+    if (user.role !== 'OWNER' && user.role !== 'ADMIN' && user.role !== 'SUPER_ADMIN') {
       router.replace('/dashboard');
     }
   }, [user, router]);
@@ -306,10 +306,79 @@ export default function OwnerDashboardPage() {
             </div>
           )}
 
-          {(tab === 'reviews' || tab === 'settings') && (
-            <GlassCard padding="lg" className="text-center py-12">
-              <p className="text-gray-500">This tab is coming soon. Use the sidebar to navigate.</p>
-            </GlassCard>
+          {tab === 'reviews' && (
+            <div className="space-y-4">
+              {listings.length === 0 ? (
+                <GlassCard padding="lg" className="text-center py-12">
+                  <div className="text-5xl mb-3">⭐</div>
+                  <p className="text-gray-600 dark:text-gray-400">
+                    Add a listing first to start receiving verified guest reviews.
+                  </p>
+                </GlassCard>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {listings.map((l) => (
+                    <GlassCard key={l.id} padding="md">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-gray-900 dark:text-white truncate">
+                            {l.title}
+                          </h3>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            {getCategoryLabel(l.category)} · {l.district || l.city}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                          {l.averageRating ? l.averageRating.toFixed(1) : 'New'}
+                        </div>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                        <span>{l.reviewCount ?? 0} verified review(s)</span>
+                        <Link
+                          href={`/listing/${l.id}`}
+                          className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          View & Reply →
+                        </Link>
+                      </div>
+                    </GlassCard>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'settings' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <GlassCard padding="lg">
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">
+                  Account, Security & Preferences
+                </h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                  Update your name, phone number, email, password, language, currency, and dark/light theme.
+                </p>
+                <Link href="/dashboard/settings">
+                  <GlassButton variant="gradient" icon={<Settings className="w-4 h-4" />}>
+                    Open Account Settings
+                  </GlassButton>
+                </Link>
+              </GlassCard>
+
+              <GlassCard padding="lg">
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">
+                  AI Co-Pilot & Social Marketing
+                </h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                  Configure automated WhatsApp/SMS/Email customer replies, photo quality audits, and scheduled social posters.
+                </p>
+                <Link href="/dashboard/owner/agent">
+                  <GlassButton variant="gradient" icon={<Building2 className="w-4 h-4" />}>
+                    Open AI Co-Pilot
+                  </GlassButton>
+                </Link>
+              </GlassCard>
+            </div>
           )}
         </>
       )}
