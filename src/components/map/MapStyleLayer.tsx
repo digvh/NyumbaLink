@@ -8,27 +8,35 @@ export type MapStyle = 'street' | 'satellite' | 'osm';
 
 const TILE_CONFIGS: Record<
   MapStyle,
-  { url: string; attribution: string; maxZoom: number; overlayUrl?: string }
+  {
+    url: string;
+    attribution: string;
+    maxZoom: number;
+    maxNativeZoom: number;
+    overlayUrl?: string;
+  }
 > = {
   street: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ',
     maxZoom: 20,
+    maxNativeZoom: 18,
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     overlayUrl:
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png',
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     attribution:
       'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
-    maxZoom: 19,
+    maxZoom: 20,
+    maxNativeZoom: 18,
   },
   osm: {
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution:
       '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19,
+    maxZoom: 20,
+    maxNativeZoom: 19,
   },
 };
 
@@ -47,6 +55,7 @@ export default function MapStyleLayer({
         url={cfg.url}
         attribution={cfg.attribution}
         maxZoom={cfg.maxZoom}
+        maxNativeZoom={cfg.maxNativeZoom}
       />
       {cfg.overlayUrl && (
         <OfflineCachedTileLayer
@@ -54,6 +63,7 @@ export default function MapStyleLayer({
           url={cfg.overlayUrl}
           attribution=""
           maxZoom={cfg.maxZoom}
+          maxNativeZoom={cfg.maxNativeZoom}
         />
       )}
 
