@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { TANZANIA_CITIES, findNearestCity } from '@/utils/cities';
 import { mockListings } from '@/data/mockListings';
+import { apiService } from '@/lib/api';
+import { adaptListing, type BackendListing } from '@/lib/listingAdapter';
 import { Listing } from '@/types/listing';
 import CitySlide from './CitySlide';
 
@@ -15,6 +17,27 @@ export default function CitySlider() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [userCity, setUserCity] = useState<string | null>(null);
+  const [allListings, setAllListings] = useState<Listing[]>(mockListings);
+
+  // Load real listings from backend API (keep mock fallback if offline)
+  useEffect(() => {
+    let cancelled = false;
+    apiService
+      .getListings({ limit: 50 })
+      .then((res) => {
+        if (cancelled) return;
+        const payload = res.data as { listings?: BackendListing[] };
+        if (payload.listings && payload.listings.length > 0) {
+          setAllListings(payload.listings.map(adaptListing));
+        }
+      })
+      .catch(() => {
+        // Keep mock fallback if API is unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Detect user's nearest city
   useEffect(() => {
@@ -73,7 +96,7 @@ export default function CitySlider() {
 
   // ✅ CRITICAL: Filter listings by city name
   const getListingsForCity = (cityName: string): Listing[] => {
-    return mockListings
+    return allListings
       .filter(
         (listing) =>
           listing.city?.toLowerCase() === cityName.toLowerCase()

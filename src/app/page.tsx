@@ -26,7 +26,10 @@ import GlassCard from '@/components/ui/GlassCard';
 import GlassButton from '@/components/ui/GlassButton';
 import ListingCard from '@/components/listing/ListingCard';
 import CitySlider from '@/components/slider/CitySlider';
-import { mockListings, getFeaturedListings } from '@/data/mockListings';
+import { apiService } from '@/lib/api';
+import { adaptListing, type BackendListing } from '@/lib/listingAdapter';
+import type { Listing } from '@/types/listing';
+import { getFeaturedListings } from '@/data/mockListings';
 
 export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -56,7 +59,29 @@ export default function HomePage() {
     { id: 'LAND', label: 'Land for Sale', icon: LandPlot, color: 'from-amber-500 to-orange-500' },
   ];
 
-  const featuredListings = getFeaturedListings().slice(0, 6);
+  const [featuredListings, setFeaturedListings] = useState<Listing[]>(() =>
+    getFeaturedListings().slice(0, 6)
+  );
+
+  // Load real featured listings from backend API (keep mock fallback if offline)
+  useEffect(() => {
+    let cancelled = false;
+    apiService
+      .getListings({ sortBy: 'rating', limit: 6 })
+      .then((res) => {
+        if (cancelled) return;
+        const payload = res.data as { listings?: BackendListing[] };
+        if (payload.listings && payload.listings.length > 0) {
+          setFeaturedListings(payload.listings.map(adaptListing));
+        }
+      })
+      .catch(() => {
+        // Keep mock fallback if API is unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="min-h-screen relative overflow-hidden">

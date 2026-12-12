@@ -8,6 +8,9 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, Navigation, Mic, MicOff, Share2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { findMockListing } from '@/data/mockListings';
+import { apiService } from '@/lib/api';
+import { adaptListing, type BackendListing } from '@/lib/listingAdapter';
+import type { Listing } from '@/types/listing';
 import { useLiveLocation } from '@/hooks/useLiveLocation';
 import { useRoute } from '@/hooks/useRoute';
 import { useArrivalDetection } from '@/hooks/useArrivalDetection';
@@ -36,7 +39,34 @@ export default function NavigatePage() {
 function NavigateContent() {
   const searchParams = useSearchParams();
   const toId = searchParams.get('to');
-  const listing = toId ? findMockListing(toId) : undefined;
+  const [listing, setListing] = useState<Listing | undefined>(() =>
+    toId ? findMockListing(toId) : undefined
+  );
+
+  useEffect(() => {
+    if (!toId) {
+      setListing(undefined);
+      return;
+    }
+    let cancelled = false;
+    apiService
+      .getListing(toId)
+      .then((res) => {
+        if (cancelled) return;
+        const payload = res.data as { listing?: BackendListing };
+        if (payload.listing) {
+          setListing(adaptListing(payload.listing));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setListing(findMockListing(toId));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [toId]);
 
   const { lang, toggle: toggleLang } = useLangStore();
 
