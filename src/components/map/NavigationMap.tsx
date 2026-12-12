@@ -8,7 +8,7 @@ import 'leaflet/dist/leaflet.css';
 import type { Route } from '@/lib/routing';
 import LiveTracker from './LiveTracker';
 import RouteLayer from './RouteLayer';
-import OfflineCachedTileLayer from './OfflineCachedTileLayer';
+import MapStyleLayer from './MapStyleLayer';
 import type { LiveLocation } from '@/hooks/useLiveLocation';
 
 interface NavigationMapProps {
@@ -80,13 +80,11 @@ export default function NavigationMap({
     <MapContainer
       center={center}
       zoom={15}
+      maxZoom={20}
       scrollWheelZoom
       className="h-full w-full z-0"
     >
-      <OfflineCachedTileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <MapStyleLayer defaultStyle="street" />
 
       <LiveTracker location={liveLoc} />
       <FollowController userLocation={userLocation} follow={followUser} />

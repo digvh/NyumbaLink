@@ -4,7 +4,7 @@
 import { useEffect } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Popup, Circle, useMap } from 'react-leaflet';
-import OfflineCachedTileLayer from './OfflineCachedTileLayer';
+import MapStyleLayer from './MapStyleLayer';
 import 'leaflet/dist/leaflet.css';
 import type { Listing } from '@/types/listing';
 import { formatPrice } from '@/utils/helpers';
@@ -127,13 +127,11 @@ export default function PropertyMap({
     <MapContainer
       center={center}
       zoom={13}
+      maxZoom={20}
       scrollWheelZoom
       className="h-full w-full z-0"
     >
-            <OfflineCachedTileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <MapStyleLayer defaultStyle="street" />
 
       <MapController
         userLocation={userLocation}
