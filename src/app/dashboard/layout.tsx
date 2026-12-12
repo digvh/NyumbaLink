@@ -19,6 +19,8 @@ import {
   Menu,
   X,
   Sparkles,
+  Car,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 
@@ -30,12 +32,21 @@ type NavItem = {
 
 const navForRole = (role: string): NavItem[] => {
   switch (role) {
+    case 'SUPER_ADMIN':
+      return [
+        { href: '/dashboard/super-admin', label: 'Super Admin', icon: ShieldCheck },
+        { href: '/dashboard/admin', label: 'Admin Overview', icon: Home },
+        { href: '/dashboard/admin/verifications', label: 'Verifications', icon: FileCheck },
+        { href: '/dashboard/driver', label: 'Driver Portal', icon: Car },
+        { href: '/dashboard/settings', label: 'Settings', icon: Settings },
+      ];
     case 'OWNER':
       return [
         { href: '/dashboard/owner', label: 'Overview', icon: Home },
         { href: '/dashboard/owner/listings', label: 'My Listings', icon: Building2 },
         { href: '/dashboard/owner/bookings', label: 'Bookings', icon: Calendar },
         { href: '/dashboard/owner/messages', label: 'Messages', icon: MessageSquare },
+        { href: '/dashboard/driver', label: 'Driver Portal', icon: Car },
         { href: '/dashboard/settings', label: 'Settings', icon: Settings },
       ];
     case 'ADMIN':
@@ -54,6 +65,7 @@ const navForRole = (role: string): NavItem[] => {
         { href: '/dashboard/guest/bookings', label: 'My Bookings', icon: Calendar },
         { href: '/dashboard/guest/favorites', label: 'Favorites', icon: Heart },
         { href: '/dashboard/guest/messages', label: 'Messages', icon: MessageSquare },
+        { href: '/dashboard/driver', label: 'Driver Portal', icon: Car },
         { href: '/dashboard/settings', label: 'Settings', icon: Settings },
       ];
   }

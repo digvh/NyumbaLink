@@ -9,6 +9,7 @@ import Footer from '@/components/layout/Footer';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import CookieConsent from '@/components/legal/CookieConsent';
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration';
+import AskNyumbaWidget from '@/components/agent/AskNyumbaWidget';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -57,7 +58,8 @@ export default function RootLayout({
               }}
             />
             <ServiceWorkerRegistration />
-                      <CookieConsent />
+            <CookieConsent />
+            <AskNyumbaWidget />
           </ErrorBoundary>
         </Providers>
       </body>

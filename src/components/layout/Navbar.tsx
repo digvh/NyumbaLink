@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Menu, X, User, LogOut, PlusCircle, Heart, Search, Home } from 'lucide-react';
+import { Menu, X, User, LogOut, PlusCircle, Heart, Search, Home, Car } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { cn } from '@/utils/helpers';
 import ThemeToggle from '@/components/ui/ThemeToggle';
@@ -47,6 +47,7 @@ export default function Navbar() {
 
   const navLinks = [
     { href: '/search', label: 'Find Property', icon: Search },
+    { href: '/rides', label: 'NyumbaRide', icon: Car },
     { href: '/land', label: 'Land for Sale', icon: Home },
     { href: '/about', label: 'About Us', icon: User },
     { href: '/contact', label: 'Contact', icon: User },

@@ -225,6 +225,131 @@ export const apiService = {
 
   // ---------- Service status ----------
   getServiceStatus: () => api.get('/services'),
+
+  // ---------- Payment Providers & AzamPay ----------
+  getActivePaymentProviders: () => api.get('/payments/providers'),
+  initiateAzamPay: (data: {
+    targetType: 'BOOKING' | 'RIDE';
+    targetId: string;
+    phone: string;
+    method?: string;
+  }) => api.post('/payments/azampay/initiate', data),
+
+  // ---------- NyumbaRide (Rider & Driver) ----------
+  getVehicleTypes: () => api.get('/rides/vehicle-types'),
+  estimateRide: (data: {
+    pickupLat: number;
+    pickupLng: number;
+    dropoffLat: number;
+    dropoffLng: number;
+    city?: string;
+  }) => api.post('/rides/estimate', data),
+  createRide: (data: {
+    vehicleTypeId: string;
+    city?: string;
+    pickupAddress: string;
+    pickupLat: number;
+    pickupLng: number;
+    dropoffAddress: string;
+    dropoffLat: number;
+    dropoffLng: number;
+    paymentProvider?: string;
+    currency?: 'TZS' | 'USD';
+    scheduledFor?: string;
+    flightNumber?: string;
+    notes?: string;
+  }) => api.post('/rides', data),
+  getMyRides: () => api.get('/rides/my'),
+  getAvailableRides: () => api.get('/rides/available'),
+  getDriverRides: () => api.get('/rides/driver'),
+  getRideDetail: (id: string) => api.get(`/rides/${id}`),
+  acceptRide: (id: string) => api.put(`/rides/${id}/accept`),
+  updateRideStatus: (id: string, data: { status: string; pin?: string }) =>
+    api.put(`/rides/${id}/status`, data),
+  payForRide: (
+    id: string,
+    data: { provider: string; phone?: string; method?: string }
+  ) => api.post(`/rides/${id}/pay`, data),
+  cancelRide: (id: string, reason?: string) =>
+    api.put(`/rides/${id}/cancel`, { reason }),
+  rateRide: (id: string, data: { stars: number; comment?: string }) =>
+    api.post(`/rides/${id}/rate`, data),
+
+  applyAsDriver: (data: {
+    fullName: string;
+    phone: string;
+    city?: string;
+    licenseNumber: string;
+    latraPermit?: string;
+    vehicleTypeId: string;
+    makeModel: string;
+    plateNumber: string;
+    color: string;
+  }) => api.post('/drivers/apply', data),
+  getMyDriverProfile: () => api.get('/drivers/me'),
+  updateDriverStatus: (data: {
+    isOnline?: boolean;
+    lat?: number;
+    lng?: number;
+    activeVehicleId?: string;
+  }) => api.put('/drivers/status', data),
+  requestDriverPayout: (data: { amount: number; phoneNumber?: string }) =>
+    api.post('/drivers/payouts', data),
+
+  // ---------- Ask Nyumba AI Agent ----------
+  agentChat: (data: {
+    conversationId?: string;
+    message: string;
+    guestSessionId?: string;
+    userLat?: number;
+    userLng?: number;
+    cityHint?: string;
+  }) => api.post('/agent/chat', data),
+  agentConfirm: (data: {
+    type: 'CONFIRM_BOOKING' | 'CONFIRM_RIDE';
+    payload: Record<string, unknown>;
+  }) => api.post('/agent/confirm', data),
+
+  // ---------- Super Admin ----------
+  superAdminOverview: () => api.get('/super-admin/overview'),
+  superAdminSettings: () => api.get('/super-admin/settings'),
+  superAdminUpdateSetting: (key: string, value: unknown) =>
+    api.put('/super-admin/settings', { key, value }),
+  superAdminCommissions: () => api.get('/super-admin/commissions'),
+  superAdminUpsertCommission: (data: {
+    id?: string;
+    target: 'RIDE' | 'BOOKING';
+    city?: string | null;
+    vehicleTypeId?: string | null;
+    driverId?: string | null;
+    ratePercent: number;
+    isActive?: boolean;
+    confirmPassword?: string;
+  }) => api.post('/super-admin/commissions', data),
+  superAdminDeleteCommission: (id: string) =>
+    api.delete(`/super-admin/commissions/${id}`),
+  superAdminVehicleTypes: () => api.get('/super-admin/vehicle-types'),
+  superAdminUpsertVehicleType: (data: Record<string, unknown>) =>
+    api.post('/super-admin/vehicle-types', data),
+  superAdminUpsertFare: (data: Record<string, unknown>) =>
+    api.post('/super-admin/fares', data),
+  superAdminPaymentProviders: () => api.get('/super-admin/payment-providers'),
+  superAdminUpdatePaymentProvider: (
+    provider: string,
+    data: Record<string, unknown>
+  ) => api.put(`/super-admin/payment-providers/${provider}`, data),
+  superAdminDrivers: (status?: string) =>
+    api.get('/super-admin/drivers', { params: status ? { status } : undefined }),
+  superAdminVerifyDriver: (
+    id: string,
+    data: { status: string; adminNote?: string }
+  ) => api.put(`/super-admin/drivers/${id}/verify`, data),
+  superAdminPayouts: () => api.get('/super-admin/payouts'),
+  superAdminReviewPayout: (
+    id: string,
+    data: { status: string; note?: string }
+  ) => api.put(`/super-admin/payouts/${id}`, data),
+  superAdminAuditLogs: () => api.get('/super-admin/audit-logs'),
 };
 
 export default api;

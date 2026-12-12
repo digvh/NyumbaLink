@@ -1,6 +1,6 @@
 // src/types/user.ts
 
-export type Role = 'GUEST' | 'OWNER' | 'ADMIN';
+export type Role = 'GUEST' | 'OWNER' | 'ADMIN' | 'SUPER_ADMIN';
 
 export type VerificationStatus =
   | 'UNVERIFIED'
