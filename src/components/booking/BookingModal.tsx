@@ -16,6 +16,8 @@ interface BookingModalProps {
   price: number;
   priceType: string;
   maxGuests?: number | null;
+  unitId?: string;
+  unitLabel?: string;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -26,6 +28,8 @@ export default function BookingModal({
   price,
   priceType,
   maxGuests,
+  unitId,
+  unitLabel,
   onClose,
   onSuccess,
 }: BookingModalProps) {
@@ -79,6 +83,7 @@ export default function BookingModal({
       setIsLoading(true);
       await apiService.createBooking({
         listingId,
+        unitId,
         checkIn,
         checkOut,
         guests,
@@ -119,6 +124,7 @@ export default function BookingModal({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <p className="text-sm text-gray-600 dark:text-gray-400 truncate">
             {listingTitle}
+            {unitLabel ? ` · ${unitLabel}` : ''}
           </p>
 
           {error && (

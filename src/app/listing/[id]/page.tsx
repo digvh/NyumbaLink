@@ -34,6 +34,7 @@ import GlassCard from '@/components/ui/GlassCard';
 import GlassButton from '@/components/ui/GlassButton';
 import dynamic from 'next/dynamic';
 import BookingModal from '@/components/booking/BookingModal'; // <--- Added import
+import Building3DSelector, { type BuildingUnitItem } from '@/components/listing/Building3DSelector';
 
 const PropertyMap = dynamic(() => import('@/components/map/PropertyMap'), {
   ssr: false,
@@ -73,6 +74,7 @@ export default function ListingDetailPage() {
 
   const [activePhoto, setActivePhoto] = useState(0);
   const [isBookingOpen, setIsBookingOpen] = useState(false); // <--- Added state
+  const [selectedUnit, setSelectedUnit] = useState<BuildingUnitItem | null>(null);
 
   const {
     data: listing,
@@ -98,6 +100,15 @@ export default function ListingDetailPage() {
         limit: 5,
       });
       return res.data as ReviewsResponse;
+    },
+    enabled: Boolean(listingId),
+  });
+
+  const { data: unitsData = [], refetch: refetchUnits } = useQuery<BuildingUnitItem[]>({
+    queryKey: ['listing-units', listingId],
+    queryFn: async () => {
+      const res = await apiService.getListingUnits(listingId);
+      return (res.data as { units?: BuildingUnitItem[] })?.units ?? [];
     },
     enabled: Boolean(listingId),
   });
@@ -153,7 +164,8 @@ export default function ListingDetailPage() {
   const currentPhoto = photos[activePhoto] ?? photos[0];
 
   const isOwnerOfListing =
-    user && (user.id === listing.ownerId || user.role === 'ADMIN');
+    user &&
+    (user.id === listing.ownerId || user.role === 'ADMIN' || user.role === 'SUPER_ADMIN');
 
   const amenitiesList = Object.entries(listing.amenities ?? {})
     .filter(([, v]) => v)
@@ -325,6 +337,25 @@ export default function ListingDetailPage() {
               </GlassCard>
             )}
 
+            {(unitsData.length > 0 || isOwnerOfListing) &&
+              ['HOTEL', 'LODGE', 'SELF_CONTAINED_ROOM'].includes(listing.category) && (
+                <Building3DSelector
+                  listingId={listing.id}
+                  listingTitle={listing.title}
+                  category={listing.category}
+                  priceType={listing.priceType}
+                  units={unitsData}
+                  selectedUnitId={selectedUnit?.id}
+                  canManage={Boolean(isOwnerOfListing)}
+                  onSelectUnit={(unit) => setSelectedUnit(unit)}
+                  onBookUnit={(unit) => {
+                    setSelectedUnit(unit);
+                    handleBook();
+                  }}
+                  onUnitsChanged={() => void refetchUnits()}
+                />
+              )}
+
             {listing.latitude && listing.longitude && (
               <GlassCard padding="lg">
                 <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-3">
@@ -413,6 +444,17 @@ export default function ListingDetailPage() {
                   </span>
                 </div>
 
+                {selectedUnit && (
+                  <div className="mb-3 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs">
+                    <p className="font-bold text-indigo-700 dark:text-indigo-300">
+                      Selected: {selectedUnit.floorNumber === 0 ? 'Ground Floor' : `Floor ${selectedUnit.floorNumber}`} · Room {selectedUnit.unitNumber}
+                    </p>
+                    <p className="text-gray-600 dark:text-gray-400">
+                      {selectedUnit.price.toLocaleString()} {selectedUnit.currency}
+                    </p>
+                  </div>
+                )}
+
                 <GlassButton
                   variant="gradient"
                   size="lg"
@@ -480,9 +522,15 @@ export default function ListingDetailPage() {
         <BookingModal
           listingId={listing.id}
           listingTitle={listing.title}
-          price={listing.priceTzs}
+          price={selectedUnit ? selectedUnit.price : listing.priceTzs}
           priceType={listing.priceType}
           maxGuests={listing.maxGuests}
+          unitId={selectedUnit?.id}
+          unitLabel={
+            selectedUnit
+              ? `${selectedUnit.floorNumber === 0 ? 'Ground Floor' : `Floor ${selectedUnit.floorNumber}`} · Room ${selectedUnit.unitNumber}`
+              : undefined
+          }
           onClose={() => setIsBookingOpen(false)}
           onSuccess={() => {
             setIsBookingOpen(false);

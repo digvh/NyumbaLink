@@ -47,7 +47,7 @@ export default function AdminDashboardPage() {
       const res = await apiService.adminStats();
       return res.data as AdminStats;
     },
-    enabled: user?.role === 'ADMIN',
+    enabled: user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN',
     refetchInterval: 30000,
     retry: false,
   });
@@ -57,7 +57,7 @@ export default function AdminDashboardPage() {
       router.replace('/login');
       return;
     }
-    if (user.role !== 'ADMIN') {
+    if (user.role !== 'ADMIN' && user.role !== 'SUPER_ADMIN') {
       router.replace('/dashboard');
     }
   }, [user, router]);

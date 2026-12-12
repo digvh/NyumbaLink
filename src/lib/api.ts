@@ -120,9 +120,22 @@ export const apiService = {
   getAvailability: (listingId: string, from: string, to: string) =>
     api.get(`/listings/${listingId}/availability`, { params: { from, to } }),
 
+  // ---------- 3D Building Units ----------
+  getListingUnits: (listingId: string) => api.get(`/listings/${listingId}/units`),
+  createListingUnit: (listingId: string, data: Record<string, unknown>) =>
+    api.post(`/listings/${listingId}/units`, data),
+  generateBuildingUnits: (
+    listingId: string,
+    data: { floors: number; unitsPerFloor: number; hasElevator?: boolean }
+  ) => api.post(`/listings/${listingId}/units/generate`, data),
+  updateListingUnit: (unitId: string, data: Record<string, unknown>) =>
+    api.put(`/listings/units/${unitId}`, data),
+  deleteListingUnit: (unitId: string) => api.delete(`/listings/units/${unitId}`),
+
   // ---------- Bookings ----------
   createBooking: (data: {
     listingId: string;
+    unitId?: string;
     checkIn: string;
     checkOut: string;
     guests?: number;
@@ -199,6 +212,20 @@ export const apiService = {
     api.post(`/admin/owner-requests/${id}/approve`),
   adminRejectOwnerRequest: (id: string, note: string) =>
     api.post(`/admin/owner-requests/${id}/reject`, { note }),
+  adminListUsers: (params?: { q?: string; role?: string }) =>
+    api.get('/admin/users', { params }),
+  adminUpdateUser: (id: string, data: Record<string, unknown>) =>
+    api.put(`/admin/users/${id}`, data),
+  adminListListings: (params?: { q?: string; status?: string }) =>
+    api.get('/admin/listings', { params }),
+  adminModerateListing: (id: string, data: { isActive?: boolean; isVerified?: boolean }) =>
+    api.put(`/admin/listings/${id}/moderate`, data),
+  adminDeleteListing: (id: string) => api.delete(`/admin/listings/${id}`),
+  adminListReports: (status?: string) =>
+    api.get('/admin/reports', { params: status ? { status } : undefined }),
+  adminUpdateReport: (id: string, data: { status: string; deactivateListing?: boolean }) =>
+    api.put(`/admin/reports/${id}`, data),
+  adminGetRevenue: () => api.get('/admin/revenue'),
 
   // ---------- Coming soon ----------
   getFavorites: (): Promise<never> =>

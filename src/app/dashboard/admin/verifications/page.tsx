@@ -65,7 +65,7 @@ export default function AdminVerificationsPage() {
       router.replace('/login');
       return;
     }
-    if (user.role !== 'ADMIN') {
+    if (user.role !== 'ADMIN' && user.role !== 'SUPER_ADMIN') {
       router.replace('/dashboard');
     }
   }, [user, router]);
@@ -77,7 +77,7 @@ export default function AdminVerificationsPage() {
       const payload = res.data as { requests: OwnerRequest[] };
       return payload.requests;
     },
-    enabled: user?.role === 'ADMIN',
+    enabled: user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN',
   });
 
   const handleApprove = async (id: string) => {
