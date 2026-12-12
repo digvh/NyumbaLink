@@ -8,6 +8,7 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, Navigation, Mic, MicOff, Share2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { findMockListing } from '@/data/mockListings';
+import { getCityByName } from '@/utils/cities';
 import { apiService } from '@/lib/api';
 import { adaptListing, type BackendListing } from '@/lib/listingAdapter';
 import type { Listing } from '@/types/listing';
@@ -82,7 +83,19 @@ function NavigateContent() {
     highAccuracy: true,
   });
 
-  const from = userLoc ? { lat: userLoc.lat, lng: userLoc.lng } : null;
+  // If browser Geolocation is blocked/denied, fall back to saved city or destination's city center
+  const fallbackCity =
+    (typeof window !== 'undefined' &&
+      getCityByName(localStorage.getItem('nyumbalink_preferred_city') ?? '')) ||
+    (listing?.city ? getCityByName(listing.city) : undefined) ||
+    (listing?.region ? getCityByName(listing.region) : undefined) ||
+    getCityByName('Arusha');
+
+  const from = userLoc
+    ? { lat: userLoc.lat, lng: userLoc.lng }
+    : locError && fallbackCity
+    ? { lat: fallbackCity.lat, lng: fallbackCity.lng }
+    : null;
   const to =
     listing && listing.latitude != null && listing.longitude != null
       ? { lat: listing.latitude, lng: listing.longitude }
@@ -184,7 +197,11 @@ function NavigateContent() {
       </div>
 
       {/* Top bar */}
-      <div className="absolute top-4 left-4 right-4 z-[1001] flex items-center justify-between gap-3 pointer-events-none">
+      <div
+        className={`absolute top-4 right-4 z-[1001] flex items-center justify-between gap-3 pointer-events-none ${
+          panelOpen ? 'left-4 md:left-[400px]' : 'left-4'
+        }`}
+      >
         <Link
           href={`/listing/${listing.id}`}
           className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border border-white/40 shadow-lg font-medium text-gray-700 dark:text-gray-200 hover:text-indigo-600"
@@ -243,7 +260,7 @@ function NavigateContent() {
         onClose={() => setPanelOpen(false)}
         route={route}
         isLoading={isLoading}
-        error={error || (locError ? `Location error: ${locError}` : null)}
+        error={error ?? (locError && !from ? `Location error: ${locError}` : null)}
         mode={mode}
         onModeChange={(m) => {
           setMode(m);
