@@ -4,10 +4,12 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
-import { Search, SlidersHorizontal, MapPin, LocateFixed, ChevronDown } from 'lucide-react';
+import { Search, SlidersHorizontal, MapPin, LocateFixed, ChevronDown, Crosshair } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
 import { useQuery } from '@tanstack/react-query';
 import { apiService } from '@/lib/api';
+import type { NearbyLandmarkPin } from '@/components/map/PropertyMap';
 import { useSearchStore } from '@/store/searchStore';
 import { useUIStore } from '@/store/uiStore';
 import { ListingCategory, type Listing } from '@/types/listing';
@@ -129,6 +131,30 @@ const adaptListing = (b: BackendListing): Listing => {
   };
 };
 
+const calcDistanceMeters = (
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number => {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+};
+
+const QUICK_TANZANIA_SPOTS: Array<{ keys: string[]; label: string; lat: number; lng: number }> = [
+  { keys: ['sekei', 'sekai'], label: 'Sekei, Arusha', lat: -3.3636, lng: 36.6953 },
+  { keys: ['mount meru', 'mt meru'], label: 'Mount Meru Hotel, Sekei, Arusha', lat: -3.3642, lng: 36.6976 },
+  { keys: ['njiro'], label: 'Njiro, Arusha', lat: -3.4017, lng: 36.7069 },
+  { keys: ['sakina'], label: 'Sakina, Arusha', lat: -3.3568, lng: 36.6647 },
+  { keys: ['clock tower'], label: 'Clock Tower, Arusha', lat: -3.3694, lng: 36.6946 },
+];
+
 export default function SearchPage() {
   const {
     location,
@@ -149,65 +175,269 @@ export default function SearchPage() {
   const [selectedListing, setSelectedListing] = useState<string | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [cityMenuOpen, setCityMenuOpen] = useState(false);
+  const [areaLabel, setAreaLabel] = useState<string | null>(null);
+  const [areaInput, setAreaInput] = useState('');
+  const [findingArea, setFindingArea] = useState(false);
+  const [pinLocationMode, setPinLocationMode] = useState(false);
+  const [nearbyLandmarks, setNearbyLandmarks] = useState<NearbyLandmarkPin[]>([]);
+
+  const saveAndApplyLocation = (lat: number, lng: number, label?: string) => {
+    setLocation({ lat, lng });
+    const resolvedLabel = label ?? findNearestCity(lat, lng).name;
+    setAreaLabel(resolvedLabel);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(
+        'nyumbalink_exact_location',
+        JSON.stringify({ lat, lng, label: resolvedLabel })
+      );
+      localStorage.setItem(
+        'nyumbalink_preferred_city',
+        findNearestCity(lat, lng).name
+      );
+    }
+  };
+
+  const resolveLabelForCoords = async (lat: number, lng: number) => {
+    try {
+      const res = await apiService.reverseGeocodeLocation(lat, lng);
+      const d = res.data as { city?: string; region?: string };
+      const label = [d.city, d.region].filter(Boolean).join(', ');
+      if (label) {
+        saveAndApplyLocation(lat, lng, label);
+        return;
+      }
+    } catch {
+      // try direct OSM Nominatim if backend unavailable
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`
+        );
+        if (res.ok) {
+          const j = (await res.json()) as {
+            address?: { suburb?: string; neighbourhood?: string; city?: string; town?: string };
+          };
+          const sub = j.address?.suburb || j.address?.neighbourhood || j.address?.town;
+          const cty = j.address?.city;
+          const label = [sub, cty].filter(Boolean).join(', ');
+          if (label) {
+            saveAndApplyLocation(lat, lng, label);
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    saveAndApplyLocation(lat, lng);
+  };
 
   useEffect(() => {
     if (location) return;
-    const savedCityName =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('nyumbalink_preferred_city')
-        : null;
-    if (savedCityName) {
-      const savedCity = getCityByName(savedCityName);
-      if (savedCity) {
-        setLocation({ lat: savedCity.lat, lng: savedCity.lng });
-        return;
+
+    const applySavedOrIpFallback = async () => {
+      if (typeof window !== 'undefined') {
+        const exactRaw = localStorage.getItem('nyumbalink_exact_location');
+        if (exactRaw) {
+          try {
+            const parsed = JSON.parse(exactRaw) as { lat: number; lng: number; label?: string };
+            if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+              setLocation({ lat: parsed.lat, lng: parsed.lng });
+              setAreaLabel(parsed.label ?? findNearestCity(parsed.lat, parsed.lng).name);
+              return;
+            }
+          } catch {
+            // ignore
+          }
+        }
+        const savedCityName = localStorage.getItem('nyumbalink_preferred_city');
+        if (savedCityName) {
+          const savedCity = getCityByName(savedCityName);
+          if (savedCity) {
+            setLocation({ lat: savedCity.lat, lng: savedCity.lng });
+            setAreaLabel(savedCity.name);
+            return;
+          }
+        }
       }
-    }
+
+      // IP geolocation fallback when GPS is blocked and no manual city was picked
+      try {
+        const res = await fetch('https://ipapi.co/json/', {
+          signal: AbortSignal.timeout(4000),
+        });
+        if (res.ok) {
+          const ip = (await res.json()) as { latitude?: number; longitude?: number; city?: string };
+          if (typeof ip.latitude === 'number' && typeof ip.longitude === 'number') {
+            saveAndApplyLocation(ip.latitude, ip.longitude, ip.city ?? undefined);
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      setLocation({ lat: -6.7924, lng: 39.2083 });
+    };
+
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (position) =>
-          setLocation({
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-          }),
-        () => setLocation({ lat: -6.7924, lng: 39.2083 }),
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        (position) => {
+          void resolveLabelForCoords(position.coords.latitude, position.coords.longitude);
+        },
+        () => {
+          void applySavedOrIpFallback();
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
       );
     } else {
-      setLocation({ lat: -6.7924, lng: 39.2083 });
+      void applySavedOrIpFallback();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, setLocation]);
 
-  const activeCityName = location
+  // Load real nearby hotels/lodges (e.g. Mount Meru Hotel near Sekei) around current map location
+  useEffect(() => {
+    if (!location) return;
+    let cancelled = false;
+
+    const loadNearbyLandmarks = async () => {
+      const pins: NearbyLandmarkPin[] = [];
+      // Ensure well-known local anchors appear cleanly near Arusha/Sekei
+      if (calcDistanceMeters(location.lat, location.lng, -3.3642, 36.6976) <= 8000) {
+        pins.push({
+          id: 'mt-meru-hotel',
+          name: 'Mount Meru Hotel',
+          kind: 'Hotel',
+          lat: -3.3642,
+          lng: 36.6976,
+        });
+      }
+
+      try {
+        const query = `[out:json][timeout:6];(node["tourism"~"hotel|guest_house|hostel|motel"](around:2500,${location.lat},${location.lng});way["tourism"~"hotel|guest_house|hostel|motel"](around:2500,${location.lat},${location.lng}););out center 18;`;
+        const res = await fetch('https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          body: `data=${encodeURIComponent(query)}`,
+          signal: AbortSignal.timeout(5500),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            elements?: Array<{
+              id: number;
+              lat?: number;
+              lon?: number;
+              center?: { lat: number; lon: number };
+              tags?: { name?: string; tourism?: string };
+            }>;
+          };
+          for (const el of json.elements ?? []) {
+            const name = el.tags?.name;
+            const pLat = el.lat ?? el.center?.lat;
+            const pLng = el.lon ?? el.center?.lon;
+            if (name && pLat != null && pLng != null) {
+              if (!pins.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+                pins.push({
+                  id: String(el.id),
+                  name,
+                  kind: (el.tags?.tourism ?? 'hotel').replace(/_/g, ' '),
+                  lat: pLat,
+                  lng: pLng,
+                });
+              }
+            }
+          }
+        }
+      } catch {
+        // graceful fallback with local anchors only
+      }
+
+      if (!cancelled) setNearbyLandmarks(pins.slice(0, 15));
+    };
+
+    void loadNearbyLandmarks();
+    return () => {
+      cancelled = true;
+    };
+  }, [location]);
+
+  const activeCityName = areaLabel
+    ? areaLabel
+    : location
     ? findNearestCity(location.lat, location.lng).name
     : 'Dar es Salaam';
 
   const handleSelectCity = (cityName: string) => {
     const city = getCityByName(cityName);
     if (!city) return;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('nyumbalink_preferred_city', city.name);
+    saveAndApplyLocation(city.lat, city.lng, city.name);
+  };
+
+  const handleFindExactArea = async () => {
+    const q = areaInput.trim();
+    if (!q || q.length < 2) {
+      toast.error('Type your neighborhood or hotel (e.g. Sekei, Arusha)');
+      return;
     }
-    setLocation({ lat: city.lat, lng: city.lng });
+    const lower = q.toLowerCase();
+    const quick = QUICK_TANZANIA_SPOTS.find((s) => s.keys.some((k) => lower.includes(k)));
+    if (quick) {
+      saveAndApplyLocation(quick.lat, quick.lng, quick.label);
+      setAreaInput('');
+      toast.success(`Location pinned to ${quick.label}`);
+      return;
+    }
+
+    try {
+      setFindingArea(true);
+      try {
+        const res = await apiService.geocodeLocation(q);
+        const d = res.data as { lat: number; lng: number; city?: string; displayName?: string };
+        saveAndApplyLocation(d.lat, d.lng, d.city ?? q);
+        setAreaInput('');
+        toast.success(`Location pinned to ${d.city ?? q}`);
+        return;
+      } catch {
+        // fallback direct Nominatim in browser if backend unreachable
+        const nom = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tz&q=${encodeURIComponent(
+            `${q}, Tanzania`
+          )}`
+        );
+        if (nom.ok) {
+          const arr = (await nom.json()) as Array<{ lat: string; lon: string; display_name: string }>;
+          if (arr[0]) {
+            saveAndApplyLocation(parseFloat(arr[0].lat), parseFloat(arr[0].lon), q);
+            setAreaInput('');
+            toast.success(`Location pinned to ${q}`);
+            return;
+          }
+        }
+      }
+      toast.error('Could not find that street — try tapping "Pin on Map" and clicking your exact spot!');
+    } finally {
+      setFindingArea(false);
+    }
   };
 
   const handleUseMyGps = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      toast.error('GPS is not supported on this device. Enter your street/area or pin on map.');
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const nearest = findNearestCity(
-          position.coords.latitude,
-          position.coords.longitude
-        );
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('nyumbalink_preferred_city', nearest.name);
-        }
-        setLocation({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        });
+        void resolveLabelForCoords(position.coords.latitude, position.coords.longitude);
+        toast.success('Updated to your current GPS location!');
       },
-      undefined,
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          toast.error(
+            'Browser Location is blocked! Click the tune/lock icon left of the URL bar → Location → Allow, or enter your area (e.g. Sekei, Arusha).',
+            { duration: 6000 }
+          );
+        } else {
+          toast.error('Could not get GPS signal — try typing your area (e.g. Sekei, Arusha) or pinning the map.');
+        }
+      },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
@@ -250,7 +480,13 @@ export default function SearchPage() {
         throw new Error('empty');
       } catch {
         const { mockListings } = await import('@/data/mockListings');
-        let list = [...mockListings];
+        let list = [...mockListings].map((item) => ({
+          ...item,
+          distanceMeters:
+            location && item.latitude != null && item.longitude != null
+              ? calcDistanceMeters(location.lat, location.lng, item.latitude, item.longitude)
+              : item.distanceMeters,
+        }));
         if (category) list = list.filter((l) => l.category === category);
         list = list.filter(
           (l) => l.priceTzs >= minPrice && l.priceTzs <= maxPrice
@@ -332,48 +568,94 @@ export default function SearchPage() {
               </GlassButton>
             </div>
 
-            <div className="flex items-center justify-between gap-2 mb-3 text-xs">
-              <div className="relative flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
-                <MapPin className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Location:</span>
+            <div className="space-y-2 mb-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="relative flex items-center gap-1.5 text-gray-700 dark:text-gray-300 min-w-0">
+                  <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="shrink-0">Location:</span>
+                  <button
+                    type="button"
+                    onClick={() => setCityMenuOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1 font-semibold text-gray-900 dark:text-white shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition truncate max-w-[175px]"
+                  >
+                    <span className="truncate">{activeCityName}</span>
+                    <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                  </button>
+                  {cityMenuOpen && (
+                    <div className="absolute left-0 top-full mt-1.5 w-44 rounded-xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-white/10 py-1 z-50">
+                      {TANZANIA_CITIES.map((c) => (
+                        <button
+                          key={c.name}
+                          type="button"
+                          onClick={() => {
+                            handleSelectCity(c.name);
+                            setCityMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 text-xs font-medium transition ${
+                            c.name === activeCityName
+                              ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold'
+                              : 'text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPinLocationMode((p) => !p);
+                      if (!pinLocationMode) {
+                        toast('Tap anywhere on the map to move your blue location dot');
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-medium transition ${
+                      pinLocationMode
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                    }`}
+                    title="Tap map to set exact location"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {pinLocationMode ? 'Tap Map' : 'Pin'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleUseMyGps}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-medium transition"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5" />
+                    Use GPS
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={areaInput}
+                  onChange={(e) => setAreaInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleFindExactArea();
+                    }
+                  }}
+                  placeholder="Exact street/ward (e.g. Sekei, Arusha)"
+                  className="flex-1 rounded-lg px-2.5 py-1.5 text-xs bg-white/80 dark:bg-gray-800/80 border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                />
                 <button
                   type="button"
-                  onClick={() => setCityMenuOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1 font-semibold text-gray-900 dark:text-white shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+                  onClick={() => void handleFindExactArea()}
+                  disabled={findingArea}
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-500 disabled:opacity-60"
                 >
-                  <span>{activeCityName}</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                  {findingArea ? '...' : 'Set Area'}
                 </button>
-                {cityMenuOpen && (
-                  <div className="absolute left-0 top-full mt-1.5 w-44 rounded-xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-white/10 py-1 z-50">
-                    {TANZANIA_CITIES.map((c) => (
-                      <button
-                        key={c.name}
-                        type="button"
-                        onClick={() => {
-                          handleSelectCity(c.name);
-                          setCityMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3 py-1.5 text-xs font-medium transition ${
-                          c.name === activeCityName
-                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold'
-                            : 'text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
-                        }`}
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
-              <button
-                type="button"
-                onClick={handleUseMyGps}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-medium transition"
-              >
-                <LocateFixed className="w-3.5 h-3.5" />
-                Use GPS
-              </button>
             </div>
 
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
@@ -487,6 +769,14 @@ export default function SearchPage() {
             selectedListing={selectedListing}
             onSelectListing={setSelectedListing}
             userLocation={location ?? null}
+            areaLabel={areaLabel ?? undefined}
+            nearbyLandmarks={nearbyLandmarks}
+            pinLocationMode={pinLocationMode}
+            onPinUserLocation={(lat, lng) => {
+              setPinLocationMode(false);
+              void resolveLabelForCoords(lat, lng);
+              toast.success('Location updated on map!');
+            }}
           />
 
           <button

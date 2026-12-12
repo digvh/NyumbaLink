@@ -41,7 +41,7 @@ const TILE_CONFIGS: Record<
 };
 
 export default function MapStyleLayer({
-  defaultStyle = 'street',
+  defaultStyle = 'osm',
 }: {
   defaultStyle?: MapStyle;
 }) {
@@ -72,9 +72,9 @@ export default function MapStyleLayer({
         <div className="leaflet-control mb-6 mr-3 flex items-center gap-1 p-1 rounded-xl bg-white/95 dark:bg-gray-900/95 backdrop-blur-md shadow-xl border border-gray-200/70 dark:border-white/10">
           {(
             [
+              { id: 'osm', label: 'Map + Places' },
               { id: 'street', label: 'Street' },
               { id: 'satellite', label: 'Satellite' },
-              { id: 'osm', label: 'Roads+' },
             ] as const
           ).map((item) => (
             <button
