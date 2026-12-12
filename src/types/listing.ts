@@ -48,6 +48,11 @@ export interface Listing {
   reviewCount?: number;
   createdAt: string;
   updatedAt: string;
+  
+  // Added for the booking flow
+  bedrooms?: number;
+  bathrooms?: number;
+  maxGuests?: number;
 }
 
 export interface ListingPhoto {

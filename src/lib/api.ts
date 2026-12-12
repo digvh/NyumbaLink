@@ -1,24 +1,25 @@
 // src/lib/api.ts
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
 import { useAuthStore } from '@/store/authStore';
 
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1',
+  baseURL: API_BASE,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 10000,
+  timeout: 15000,
 });
 
 api.interceptors.request.use((config) => {
   const token = useAuthStore.getState().token;
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  (error: AxiosError) => {
     if (error.response?.status === 401) {
       useAuthStore.getState().logout();
     }
@@ -26,25 +27,204 @@ api.interceptors.response.use(
   }
 );
 
-export const apiService = {
-  register: (data: any) => api.post('/auth/register', data),
-  login: (data: any) => api.post('/auth/login', data),
-  forgotPassword: (data: any) => api.post('/auth/forgot-password', data),
-  getCurrentUser: () => api.get('/auth/me'),
-  updateProfile: (data: any) => api.put('/auth/profile', data),
+api.interceptors.response.use((response) => {
+  if (
+    response.data &&
+    typeof response.data === 'object' &&
+    'success' in response.data &&
+    'data' in response.data
+  ) {
+    response.data = (response.data as { data: unknown }).data;
+  }
+  return response;
+});
 
-  getListings: (params?: any) => api.get('/listings', { params }),
+export interface ApiEnvelope<T> {
+  success: boolean;
+  message?: string;
+  data: T;
+  errors?: Array<{ path: string; message: string }>;
+}
+
+export const googleAuthUrl = (): string => `${API_BASE}/auth/google`;
+
+export const apiService = {
+  // ---------- Auth — phone OTP ----------
+  register: (data: { phone: string; name: string; email?: string }) =>
+    api.post('/auth/register', data),
+  verifyOtp: (data: { phone: string; code: string }) =>
+    api.post('/auth/verify-otp', data),
+  login: (data: { phone: string }) => api.post('/auth/login', data),
+  resendOtp: (data: { phone: string }) => api.post('/auth/resend-otp', data),
+
+  // ---------- Auth — password ----------
+  registerPassword: (data: {
+    name: string;
+    phone: string;
+    email: string;
+    password: string;
+  }) => api.post('/auth/register-password', data),
+  loginPassword: (data: { identifier: string; password: string }) =>
+    api.post('/auth/login-password', data),
+  setPassword: (data: { password: string }) =>
+    api.post('/auth/set-password', data),
+  linkedMethods: () => api.get('/auth/linked-methods'),
+  unlinkGoogle: () => api.post('/auth/google/unlink'),
+
+  // ---------- Owner requests ----------
+  requestOwner: (data: {
+    fullName: string;
+    phone: string;
+    idType: 'NIDA' | 'PASSPORT' | 'DRIVER_LICENSE' | 'VOTER_ID';
+    idNumber: string;
+    businessName?: string;
+    reason: string;
+  }) => api.post('/auth/request-owner', data),
+  getOwnerRequest: () => api.get('/auth/owner-request'),
+
+  // ---------- Common ----------
+  refresh: (data: { refreshToken: string }) => api.post('/auth/refresh', data),
+  getCurrentUser: () => api.get('/auth/me'),
+  becomeOwner: () => api.post('/auth/become-owner'),
+
+  // ---------- Listings ----------
+  getListings: (params?: Record<string, unknown>) =>
+    api.get('/listings', { params }),
   getListing: (id: string) => api.get(`/listings/${id}`),
-  createListing: (data: any) => api.post('/listings', data),
-  updateListing: (id: string, data: any) => api.put(`/listings/${id}`, data),
+  getMyListings: () => api.get('/listings/my'),
+  createListing: (data: Record<string, unknown>) => api.post('/listings', data),
+  updateListing: (id: string, data: Record<string, unknown>) =>
+    api.put(`/listings/${id}`, data),
   deleteListing: (id: string) => api.delete(`/listings/${id}`),
 
-  searchNearby: (params: any) => api.get('/search', { params }),
-  getSuggestions: (params: any) => api.get('/search/suggestions', { params }),
+  // ---------- Photos ----------
+  uploadListingPhotos: (listingId: string, files: File[]) => {
+    const form = new FormData();
+    files.forEach((f) => form.append('photos', f));
+    return api.post(`/listings/${listingId}/photos`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  deleteListingPhoto: (listingId: string, photoId: string) =>
+    api.delete(`/listings/${listingId}/photos/${photoId}`),
 
-  getFavorites: () => api.get('/favorites'),
-  saveFavorite: (listingId: string) => api.post(`/favorites/${listingId}`),
-  removeFavorite: (listingId: string) => api.delete(`/favorites/${listingId}`),
+  // ---------- Search ----------
+  searchListings: (params?: Record<string, unknown>) =>
+    api.get('/search', { params }),
+  searchNearby: (params: { lat: number; lng: number; radius?: number }) =>
+    api.get('/search/nearby', { params }),
+  getRegions: () => api.get('/search/regions'),
+  getCategories: () => api.get('/search/categories'),
+
+  // ---------- Availability ----------
+  getAvailability: (listingId: string, from: string, to: string) =>
+    api.get(`/listings/${listingId}/availability`, { params: { from, to } }),
+
+  // ---------- Bookings ----------
+  createBooking: (data: {
+    listingId: string;
+    checkIn: string;
+    checkOut: string;
+    guests?: number;
+    notes?: string;
+  }) => api.post('/bookings', data),
+  getMyBookings: () => api.get('/bookings'),
+  getOwnerBookings: () => api.get('/bookings/owner'),
+  getBooking: (id: string) => api.get(`/bookings/${id}`),
+  confirmBooking: (id: string) => api.put(`/bookings/${id}/confirm`),
+  completeBooking: (id: string) => api.put(`/bookings/${id}/complete`),
+  cancelBooking: (id: string) => api.put(`/bookings/${id}/cancel`),
+
+  // ---------- Payments ----------
+  initiateMpesa: (data: {
+    bookingId: string;
+    provider?: string;
+    phone?: string;
+  }) => api.post('/payments/mpesa/initiate', data),
+  simulatePayment: (data: { bookingId: string }) =>
+    api.post('/payments/mpesa/simulate', data),
+  getPaymentForBooking: (bookingId: string) =>
+    api.get(`/payments/${bookingId}`),
+  getMyPayments: () => api.get('/payments/my'),
+
+  // ---------- Reviews ----------
+  createReview: (data: {
+    bookingId: string;
+    rating: number;
+    comment?: string;
+  }) => api.post('/reviews', data),
+  getMyReviews: () => api.get('/reviews/my'),
+  updateReview: (id: string, data: { rating?: number; comment?: string }) =>
+    api.put(`/reviews/${id}`, data),
+  deleteReview: (id: string) => api.delete(`/reviews/${id}`),
+  replyToReview: (id: string, reply: string) =>
+    api.post(`/reviews/${id}/reply`, { reply }),
+  getListingReviews: (
+    listingId: string,
+    params?: { page?: number; limit?: number }
+  ) => api.get(`/listings/${listingId}/reviews`, { params }),
+
+  // ---------- Notifications ----------
+  getNotifications: (params?: {
+    page?: number;
+    limit?: number;
+    unreadOnly?: boolean;
+  }) => api.get('/notifications', { params }),
+  markNotificationRead: (id: string) => api.put(`/notifications/${id}/read`),
+  markAllNotificationsRead: () => api.put('/notifications/read-all'),
+  deleteNotification: (id: string) => api.delete(`/notifications/${id}`),
+  clearNotifications: () => api.delete('/notifications'),
+
+  // ---------- Messages ----------
+  sendMessage: (data: {
+    receiverId: string;
+    content: string;
+    listingId?: string;
+  }) => api.post('/messages', data),
+  getConversations: () => api.get('/messages/conversations'),
+  getUnreadMessageCount: () => api.get('/messages/unread/count'),
+  getConversation: (
+    userId: string,
+    params?: { page?: number; limit?: number }
+  ) => api.get(`/messages/${userId}`, { params }),
+  markConversationRead: (userId: string) =>
+    api.put(`/messages/${userId}/read`),
+  getWhatsAppLink: (userId: string) => api.get(`/messages/whatsapp/${userId}`),
+
+  // ---------- Admin ----------
+  adminStats: () => api.get('/admin/stats'),
+  adminListOwnerRequests: (status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL' = 'PENDING') =>
+    api.get('/admin/owner-requests', { params: { status } }),
+  adminApproveOwnerRequest: (id: string) =>
+    api.post(`/admin/owner-requests/${id}/approve`),
+  adminRejectOwnerRequest: (id: string, note: string) =>
+    api.post(`/admin/owner-requests/${id}/reject`, { note }),
+
+  // ---------- Coming soon ----------
+  getFavorites: (): Promise<never> =>
+    Promise.reject({
+      response: { data: { message: 'Favorites are coming soon!' } },
+    }),
+  saveFavorite: (_listingId: string): Promise<never> =>
+    Promise.reject({
+      response: { data: { message: 'Favorites are coming soon!' } },
+    }),
+  removeFavorite: (_listingId: string): Promise<never> =>
+    Promise.reject({
+      response: { data: { message: 'Favorites are coming soon!' } },
+    }),
+  forgotPassword: (_data: unknown): Promise<never> =>
+    Promise.reject({
+      response: {
+        data: {
+          message:
+            'Password reset is coming soon. Please sign in with Google or contact support.',
+        },
+      },
+    }),
+
+  // ---------- Service status ----------
+  getServiceStatus: () => api.get('/services'),
 };
 
 export default api;

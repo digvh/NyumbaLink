@@ -16,7 +16,11 @@ interface ReviewFormProps {
   onCancel?: () => void;
 }
 
-export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewFormProps) {
+export default function ReviewForm({
+  listingId,
+  onSubmitted,
+  onCancel,
+}: ReviewFormProps) {
   const user = useAuthStore((s) => s.user);
   const addReview = useReviewStore((s) => s.addReview);
   const bookings = useBookingStore((s) => s.bookings);
@@ -28,7 +32,9 @@ export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewF
   const hasStayed = bookings.some(
     (b) =>
       b.listingId === listingId &&
-      (b.status === 'PAID' || b.status === 'COMPLETED' || b.status === 'CHECKED_IN')
+      (b.status === 'PAID' ||
+        b.status === 'COMPLETED' ||
+        b.status === 'CHECKED_IN')
   );
 
   const canSubmit = rating > 0 && comment.trim().length >= 10 && !!user;
@@ -47,7 +53,7 @@ export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewF
       listingId,
       userId: user.id,
       userName: user.fullName,
-      userAvatar: user.avatarUrl,
+      userAvatar: user.avatarUrl ?? undefined,
       rating,
       comment: comment.trim(),
       createdAt: new Date().toISOString(),
@@ -70,7 +76,9 @@ export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewF
       className="p-4 rounded-2xl bg-gradient-to-br from-indigo-500/5 to-purple-500/5 border border-indigo-500/20"
     >
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-bold text-gray-900 dark:text-white">Write a review</h3>
+        <h3 className="font-bold text-gray-900 dark:text-white">
+          Write a review
+        </h3>
         {onCancel && (
           <button
             onClick={onCancel}
@@ -82,7 +90,6 @@ export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewF
         )}
       </div>
 
-      {/* Star input */}
       <div className="mb-3">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           Your rating
@@ -90,7 +97,6 @@ export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewF
         <StarRating value={rating} onChange={setRating} size="lg" />
       </div>
 
-      {/* Comment */}
       <div className="mb-3">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           Your experience
@@ -107,7 +113,6 @@ export default function ReviewForm({ listingId, onSubmitted, onCancel }: ReviewF
         </p>
       </div>
 
-      {/* Submit */}
       <button
         onClick={handleSubmit}
         disabled={!canSubmit || submitting}

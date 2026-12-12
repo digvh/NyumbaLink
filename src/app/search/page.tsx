@@ -2,35 +2,131 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
-import {
-  Search,
-  SlidersHorizontal,
-  MapPin,
-  X,
-  ChevronDown,
-} from 'lucide-react';
+import { Search, SlidersHorizontal } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiService } from '@/lib/api';
 import { useSearchStore } from '@/store/searchStore';
 import { useUIStore } from '@/store/uiStore';
-import { ListingCategory } from '@/types/listing';
+import { ListingCategory, type Listing } from '@/types/listing';
 import Loading from '@/components/ui/Loading';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassInput from '@/components/ui/GlassInput';
 import GlassCard from '@/components/ui/GlassCard';
-import { mockListings } from '@/data/mockListings';
 
-// Dynamic imports
 const PropertyMap = dynamic(() => import('@/components/map/PropertyMap'), {
   ssr: false,
   loading: () => <Loading text="Loading map..." />,
 });
 
 const ListingCard = dynamic(() => import('@/components/listing/ListingCard'), {
-  loading: () => <div className="animate-pulse bg-white/50 backdrop-blur-xl rounded-3xl h-64" />,
+  loading: () => (
+    <div className="animate-pulse bg-white/50 backdrop-blur-xl rounded-3xl h-64" />
+  ),
 });
+
+interface BackendListing {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string;
+  category: ListingCategory;
+  price: number | string;
+  currency?: string;
+  priceUnit?: string;
+  region: string;
+  city: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  amenities?: string[];
+  bedrooms?: number | null;
+  bathrooms?: number | null;
+  maxGuests?: number | null;
+  isActive?: boolean;
+  isVerified?: boolean;
+  viewCount?: number;
+  averageRating?: number;
+  reviewCount?: number;
+  distanceKm?: number;
+  createdAt: string;
+  updatedAt: string;
+  photos?: Array<{ id: string; url: string; publicId?: string | null; order?: number }>;
+  owner?: { id: string; name: string | null; avatarUrl: string | null } | null;
+}
+
+const priceUnitToPriceType = (unit: string | undefined): Listing['priceType'] => {
+  if (!unit) return 'PER_NIGHT';
+  const u = unit.toLowerCase();
+  if (u.includes('month')) return 'PER_MONTH';
+  if (u.includes('sale') || u.includes('sold')) return 'SALE';
+  return 'PER_NIGHT';
+};
+
+const amenitiesArrayToRecord = (
+  list: string[] | undefined
+): Record<string, boolean> => {
+  const rec: Record<string, boolean> = {};
+  if (!list) return rec;
+  for (const raw of list) {
+    const key = raw.trim().toLowerCase();
+    if (key) rec[key] = true;
+  }
+  return rec;
+};
+
+const adaptListing = (b: BackendListing): Listing => {
+  const price = typeof b.price === 'number' ? b.price : Number(b.price ?? 0);
+  const amenitiesRecord = amenitiesArrayToRecord(b.amenities);
+
+  return {
+    id: b.id,
+    title: b.title,
+    description: b.description,
+    category: b.category,
+    priceType: priceUnitToPriceType(b.priceUnit),
+    priceTzs: Number.isFinite(price) ? price : 0,
+    latitude: b.latitude ?? 0,
+    longitude: b.longitude ?? 0,
+    address: b.address ?? '',
+    district: b.city ?? '',
+    region: b.region,
+    city: b.city,
+    floorLevel: undefined,
+    totalFloors: undefined,
+    hasElevator: Boolean(amenitiesRecord['elevator'] || amenitiesRecord['lift']),
+    viewType: 'NONE',
+    amenities: amenitiesRecord,
+    status: b.isActive === false ? 'INACTIVE' : 'ACTIVE',
+    viewsCount: b.viewCount ?? 0,
+    featured: false,
+    isVerified: Boolean(b.isVerified),
+    ownerId: b.ownerId,
+    owner: b.owner
+      ? {
+          fullName: b.owner.name ?? 'Owner',
+          verificationStatus: 'VERIFIED',
+          phoneNumber: '',
+        }
+      : undefined,
+    photos: (b.photos ?? []).map((p, i) => ({
+      id: p.id,
+      listingId: b.id,
+      photoUrl: p.url,
+      photoType: 'OTHER',
+      isPrimary: i === 0,
+      isPanorama: false,
+    })),
+    primaryPhoto: b.photos?.[0]?.url,
+    distanceMeters:
+      typeof b.distanceKm === 'number' ? b.distanceKm * 1000 : undefined,
+    averageRating: b.averageRating ?? 0,
+    reviewCount: b.reviewCount ?? 0,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
+  };
+};
 
 export default function SearchPage() {
   const {
@@ -43,9 +139,7 @@ export default function SearchPage() {
     currency,
     setLocation,
     setMaxPrice,
-    setMinPrice,
     setCategory,
-    setSortBy,
     toggleCurrency,
   } = useSearchStore();
   const { isBottomSheetOpen, toggleBottomSheet } = useUIStore();
@@ -54,61 +148,90 @@ export default function SearchPage() {
   const [selectedListing, setSelectedListing] = useState<string | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  // Get user location.
-  // Guarantees a location (geolocation if available, otherwise a default
-  // Dar es Salaam position) so the search query always runs and listings are
-  // visible even when the browser blocks geolocation or no API backend is set.
   useEffect(() => {
-    if (!location) {
-      if (typeof navigator !== 'undefined' && navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            setLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
-          },
-          () => {
-            setLocation({ lat: -6.7924, lng: 39.2083 });
-          }
-        );
-      } else {
-        setLocation({ lat: -6.7924, lng: 39.2083 });
-      }
+    if (location) return;
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) =>
+          setLocation({
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          }),
+        () => setLocation({ lat: -6.7924, lng: 39.2083 })
+      );
+    } else {
+      setLocation({ lat: -6.7924, lng: 39.2083 });
     }
   }, [location, setLocation]);
 
-  // Fetch listings (API with mock fallback so the page works without a backend)
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['listings', location, radius, maxPrice, minPrice, category, sortBy],
+    queryKey: [
+      'listings',
+      location?.lat,
+      location?.lng,
+      radius,
+      maxPrice,
+      minPrice,
+      category,
+      sortBy,
+      searchQuery,
+    ],
+    enabled: Boolean(location),
     queryFn: async () => {
       try {
-        const res = await apiService.searchNearby({
-          lat: location?.lat,
-          lng: location?.lng,
-          radius,
-          minPrice,
-          maxPrice,
-          category,
-          sortBy,
-        });
-        const body = res.data;
-        const apiList = body?.listings ?? body?.data?.listings ?? [];
-        if (Array.isArray(apiList) && apiList.length > 0) return { listings: apiList };
+        const params: Record<string, unknown> = {
+          limit: 50,
+          sortBy: sortBy ?? 'newest',
+        };
+        if (category) params.category = category;
+        if (minPrice) params.minPrice = minPrice;
+        if (maxPrice) params.maxPrice = maxPrice;
+        if (searchQuery.trim()) params.q = searchQuery.trim();
+        if (location) {
+          params.lat = location.lat;
+          params.lng = location.lng;
+        }
+
+        const res = await apiService.searchListings(params);
+        const payload = res.data as { listings?: BackendListing[] } | undefined;
+        const apiList = payload?.listings ?? [];
+
+        if (apiList.length > 0) {
+          return { listings: apiList.map(adaptListing) };
+        }
         throw new Error('empty');
       } catch {
         const { mockListings } = await import('@/data/mockListings');
         let list = [...mockListings];
         if (category) list = list.filter((l) => l.category === category);
-        list = list.filter((l) => l.priceTzs >= minPrice && l.priceTzs <= maxPrice);
-        if (sortBy === 'price_asc') list.sort((a, b) => a.priceTzs - b.priceTzs);
-        else if (sortBy === 'price_desc') list.sort((a, b) => b.priceTzs - a.priceTzs);
-        else if (sortBy === 'rating') list.sort((a, b) => (b.averageRating ?? 0) - (a.averageRating ?? 0));
-        else if (sortBy === 'distance') list.sort((a, b) => (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0));
+        list = list.filter(
+          (l) => l.priceTzs >= minPrice && l.priceTzs <= maxPrice
+        );
+        if (searchQuery.trim()) {
+          const q = searchQuery.trim().toLowerCase();
+          list = list.filter(
+            (l) =>
+              l.title.toLowerCase().includes(q) ||
+              l.city?.toLowerCase().includes(q) ||
+              l.region.toLowerCase().includes(q)
+          );
+        }
+        if (sortBy === 'price_asc')
+          list.sort((a, b) => a.priceTzs - b.priceTzs);
+        else if (sortBy === 'price_desc')
+          list.sort((a, b) => b.priceTzs - a.priceTzs);
+        else if (sortBy === 'rating')
+          list.sort((a, b) => (b.averageRating ?? 0) - (a.averageRating ?? 0));
+        else if (sortBy === 'distance')
+          list.sort(
+            (a, b) => (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0)
+          );
         return { listings: list };
       }
     },
-    enabled: !!location,
   });
 
-  const listings = data?.listings || [];
+  const listings: Listing[] = data?.listings ?? [];
 
   const categories = [
     { value: null, label: 'All', icon: '🏠' },
@@ -122,12 +245,13 @@ export default function SearchPage() {
 
   return (
     <div className="min-h-screen relative overflow-hidden">
-      {/* Background blobs */}
       <div className="blob w-96 h-96 bg-indigo-400 top-20 -left-20" />
-      <div className="blob w-96 h-96 bg-purple-400 bottom-20 -right-20" style={{ animationDelay: '3s' }} />
+      <div
+        className="blob w-96 h-96 bg-purple-400 bottom-20 -right-20"
+        style={{ animationDelay: '3s' }}
+      />
 
       <div className="flex h-screen relative z-10">
-        {/* Listings Sidebar */}
         <motion.div
           initial={{ x: -100, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
@@ -136,13 +260,12 @@ export default function SearchPage() {
             isBottomSheetOpen ? 'block' : 'hidden md:flex'
           }`}
         >
-          {/* Search Header */}
           <div className="p-5 border-b border-white/20 dark:border-white/10">
             <div className="flex items-center gap-2 mb-4">
               <div className="flex-1">
                 <GlassInput
                   type="text"
-                  placeholder="Search location..."
+                  placeholder="Search title, city, or region..."
                   icon={<Search className="w-5 h-5" />}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -161,7 +284,6 @@ export default function SearchPage() {
               </GlassButton>
             </div>
 
-            {/* Category Pills */}
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
               {categories.map((cat) => (
                 <motion.button
@@ -182,7 +304,6 @@ export default function SearchPage() {
             </div>
           </div>
 
-          {/* Price Range Quick Filter */}
           <div className="px-5 py-3 border-b border-white/20 dark:border-white/10">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
@@ -203,7 +324,6 @@ export default function SearchPage() {
             />
           </div>
 
-          {/* Results Count */}
           <div className="px-5 py-3 bg-white/40 dark:bg-gray-900/40 backdrop-blur-xl border-b border-white/20 dark:border-white/10">
             <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">
               {isLoading ? (
@@ -222,7 +342,6 @@ export default function SearchPage() {
             </p>
           </div>
 
-          {/* Listings List */}
           <div className="flex-1 overflow-y-auto p-5">
             {isLoading ? (
               <div className="flex justify-center items-center h-full">
@@ -237,34 +356,21 @@ export default function SearchPage() {
               <GlassCard className="text-center py-12">
                 <div className="text-6xl mb-4">🏠</div>
                 <h3 className="text-xl font-semibold mb-2 text-gray-900 dark:text-white">
-                  {error ? 'Failed to load live listings' : 'No listings found'}
+                  No listings found
                 </h3>
                 <p className="text-gray-600 dark:text-gray-400 mb-4">
-                  {error ? (
-                    <>
-                      Live listings are unavailable right now. Showing
-                      <span className="font-semibold text-indigo-600 dark:text-indigo-400"> sample listings (no login required).</span>
-                    </>
-                  ) : (
-                    <>
-                      Try widening your search radius or use the category filters
-                      below.
-                    </>
-                  )}
+                  Try widening your search radius or clearing some filters.
                 </p>
-                {error ? (
-                  <GlassButton onClick={() => (refetch as () => void)()} variant="gradient">
-                    Refresh (sample listings)
-                  </GlassButton>
-                ) : (
-                  <GlassButton onClick={() => setCategory(null)} variant="gradient">
-                    Clear Filters
-                  </GlassButton>
-                )}
+                <GlassButton
+                  onClick={() => setCategory(null)}
+                  variant="gradient"
+                >
+                  Clear Filters
+                </GlassButton>
               </GlassCard>
             ) : (
               <div className="space-y-4">
-                {listings.map((listing: any, index: number) => (
+                {listings.map((listing, index) => (
                   <motion.div
                     key={listing.id}
                     initial={{ opacity: 0, y: 20 }}
@@ -283,16 +389,14 @@ export default function SearchPage() {
           </div>
         </motion.div>
 
-        {/* Map */}
         <div className="flex-1 relative">
           <PropertyMap
             listings={listings}
             selectedListing={selectedListing}
             onSelectListing={setSelectedListing}
-            userLocation={location}
+            userLocation={location ?? null}
           />
 
-          {/* Mobile Toggle */}
           <button
             onClick={toggleBottomSheet}
             className="md:hidden fixed bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-500 text-white font-semibold shadow-2xl shadow-purple-500/50 z-10"

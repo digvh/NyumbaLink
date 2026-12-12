@@ -2,41 +2,73 @@
 'use client';
 
 import { useState } from 'react';
-import { CalendarPlus } from 'lucide-react';
-import type { Listing } from '@/types/listing';
+import { useRouter } from 'next/navigation';
+import { useAuthStore } from '@/store/authStore';
+import { useBookingStore } from '@/store/bookingStore';
+import toast from 'react-hot-toast';
+import { Calendar } from 'lucide-react';
+import GlassButton from '@/components/ui/GlassButton';
 import BookingModal from '@/components/booking/BookingModal';
+import type { Listing } from '@/types/listing';
 
 interface BookNowButtonProps {
   listing: Listing;
+  variant?: 'gradient' | 'glass' | 'outline';
+  size?: 'sm' | 'md' | 'lg';
+  fullWidth?: boolean;
   className?: string;
 }
 
-export default function BookNowButton({ listing, className }: BookNowButtonProps) {
+export default function BookNowButton({
+  listing,
+  variant = 'gradient',
+  size = 'md',
+  fullWidth = false,
+  className = '',
+}: BookNowButtonProps) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const { user } = useAuthStore();
 
-  // Only show for bookable categories
-  const bookable =
-    listing.category === 'HOTEL' ||
-    listing.category === 'LODGE' ||
-    listing.category === 'SELF_CONTAINED_ROOM';
-
-  if (!bookable) return null;
+  const handleClick = () => {
+    if (!user) {
+      router.push(`/login?next=/listing/${listing.id}`);
+      return;
+    }
+    if (user.id === listing.ownerId) {
+      toast.error('You cannot book your own listing');
+      return;
+    }
+    setOpen(true);
+  };
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={
-          className ??
-          'w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl font-semibold bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow-lg shadow-indigo-500/30 hover:shadow-indigo-500/50 transition'
-        }
+      <GlassButton
+        variant={variant}
+        size={size}
+        fullWidth={fullWidth}
+        className={className}
+        onClick={handleClick}
+        icon={<Calendar className="w-4 h-4" />}
       >
-        <CalendarPlus className="w-5 h-5" />
         Book Now
-      </button>
+      </GlassButton>
 
-      <BookingModal isOpen={open} onClose={() => setOpen(false)} listing={listing} />
+      {open && (
+        <BookingModal
+          listingId={listing.id}
+          listingTitle={listing.title}
+          price={listing.priceTzs}
+          priceType={listing.priceType}
+          maxGuests={listing.maxGuests}
+          onClose={() => setOpen(false)}
+          onSuccess={() => {
+            setOpen(false);
+            router.push('/dashboard/guest/bookings');
+          }}
+        />
+      )}
     </>
   );
 }
