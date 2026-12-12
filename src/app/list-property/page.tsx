@@ -4,6 +4,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PlusCircle,
@@ -16,6 +17,9 @@ import {
   Loader2,
   Check,
   ShieldAlert,
+  Crosshair,
+  Search,
+  AlertTriangle,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -37,6 +41,18 @@ import GlassInput from '@/components/ui/GlassInput';
 // Constants
 // ------------------------------------------------------------------
 
+const LocationPickerMap = dynamic(
+  () => import('@/components/map/LocationPickerMap'),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-72 rounded-2xl bg-gray-100 dark:bg-gray-800/60 flex items-center justify-center text-xs text-gray-500">
+        Loading map picker...
+      </div>
+    ),
+  }
+);
+
 const TANZANIA_REGIONS = [
   'Dar es Salaam',
   'Arusha',
@@ -48,6 +64,14 @@ const TANZANIA_REGIONS = [
   'Mbeya',
   'Morogoro',
   'Pemba',
+  'Iringa',
+  'Manyara',
+  'Mara',
+  'Kagera',
+  'Kigoma',
+  'Tabora',
+  'Shinyanga',
+  'Pwani',
 ];
 
 const CATEGORIES: { value: ListingCategory; label: string }[] = [
@@ -190,6 +214,12 @@ function ListPropertyContent() {
   >([]);
   const [amenities, setAmenities] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
+  const [qualityWarnings, setQualityWarnings] = useState<Record<string, string>>({});
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [searchingLocation, setSearchingLocation] = useState(false);
+  const [locationQuery, setLocationQuery] = useState('');
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [showRawCoords, setShowRawCoords] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -216,7 +246,133 @@ function ListPropertyContent() {
   });
 
   const category = watch('category');
+  const watchedLat = watch('latitude');
+  const watchedLng = watch('longitude');
+  const watchedRegion = watch('region');
+  const watchedCity = watch('city');
   const showRooms = ROOM_LIKE_CATEGORIES.includes(category);
+
+  const matchRegion = (raw?: string): string | undefined => {
+    if (!raw) return undefined;
+    const lower = raw.toLowerCase();
+    return TANZANIA_REGIONS.find(
+      (r) => lower.includes(r.toLowerCase()) || r.toLowerCase().includes(lower)
+    );
+  };
+
+  const applyLocationResult = (data: {
+    lat: number;
+    lng: number;
+    region?: string;
+    city?: string;
+    address?: string;
+    displayName?: string;
+  }) => {
+    setValue('latitude', Number(data.lat.toFixed(6)), { shouldDirty: true, shouldValidate: true });
+    setValue('longitude', Number(data.lng.toFixed(6)), { shouldDirty: true, shouldValidate: true });
+    const matchedReg = matchRegion(data.region) ?? matchRegion(data.city);
+    if (matchedReg) {
+      setValue('region', matchedReg, { shouldDirty: true, shouldValidate: true });
+    }
+    if (data.city) {
+      setValue('city', data.city, { shouldDirty: true, shouldValidate: true });
+    }
+    if (data.address || data.displayName) {
+      setValue('address', data.address ?? data.displayName ?? '', { shouldDirty: true });
+    }
+  };
+
+  const useMyCurrentLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      toast.error('GPS is not supported by your browser. Search by village/city or tap the map.');
+      return;
+    }
+    setLocatingGps(true);
+    setLocationStatus(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setValue('latitude', lat, { shouldDirty: true, shouldValidate: true });
+        setValue('longitude', lng, { shouldDirty: true, shouldValidate: true });
+        try {
+          const res = await apiService.reverseGeocodeLocation(lat, lng);
+          const info = res.data as {
+            lat: number;
+            lng: number;
+            region?: string;
+            city?: string;
+            address?: string;
+            displayName?: string;
+          };
+          applyLocationResult(info);
+          setLocationStatus(`Detected: ${info.city ?? info.region ?? `${lat}, ${lng}`}`);
+          toast.success('Current GPS location detected & filled!');
+        } catch {
+          setLocationStatus(`Pinned at ${lat}, ${lng}`);
+          toast.success('GPS coordinates filled!');
+        } finally {
+          setLocatingGps(false);
+        }
+      },
+      () => {
+        setLocatingGps(false);
+        toast.error(
+          'Location permission denied. Type your street/village below or click directly on the map.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const lookupPlaceByName = async () => {
+    const query =
+      locationQuery.trim() || [watchedCity, watchedRegion].filter(Boolean).join(', ');
+    if (!query || query.length < 2) {
+      toast.error('Type a city, ward, or village name (e.g. "Njiro, Arusha" or "Mbezi Beach")');
+      return;
+    }
+    try {
+      setSearchingLocation(true);
+      setLocationStatus(null);
+      const res = await apiService.geocodeLocation(query, watchedRegion || undefined);
+      const info = res.data as {
+        lat: number;
+        lng: number;
+        region?: string;
+        city?: string;
+        address?: string;
+        displayName?: string;
+      };
+      applyLocationResult(info);
+      setLocationStatus(`Found: ${info.displayName ?? query}`);
+      toast.success('Property coordinates found & filled on the map!');
+    } catch {
+      toast.error('Place not found automatically — try clicking directly on the map below.');
+    } finally {
+      setSearchingLocation(false);
+    }
+  };
+
+  const handleMapPick = async (lat: number, lng: number) => {
+    setValue('latitude', lat, { shouldDirty: true, shouldValidate: true });
+    setValue('longitude', lng, { shouldDirty: true, shouldValidate: true });
+    setLocationStatus(`Pinned on map (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+    try {
+      const res = await apiService.reverseGeocodeLocation(lat, lng);
+      const info = res.data as {
+        lat: number;
+        lng: number;
+        region?: string;
+        city?: string;
+        address?: string;
+        displayName?: string;
+      };
+      applyLocationResult(info);
+    } catch {
+      // coordinates already set cleanly
+    }
+  };
 
   // Auth gate
   useEffect(() => {
@@ -376,6 +532,29 @@ function ListPropertyContent() {
   };
 
   // ---------- Photo upload ----------
+  const checkFileQuality = (file: File) => {
+    const key = `${file.name}-${file.size}`;
+    if (file.size < 25 * 1024) {
+      setQualityWarnings((prev) => ({
+        ...prev,
+        [key]: `${file.name}: file is very small (${Math.round(file.size / 1024)} KB) — upload a clearer photo so guests see details well.`,
+      }));
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth < 600 || img.naturalHeight < 450) {
+        setQualityWarnings((prev) => ({
+          ...prev,
+          [key]: `${file.name}: low resolution (${img.naturalWidth}×${img.naturalHeight}px). Recommend ≥ 800×600px clear photo.`,
+        }));
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  };
+
   const addFiles = (incoming: FileList | File[]) => {
     const arr = Array.from(incoming);
     const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -393,6 +572,7 @@ function ListPropertyContent() {
       return true;
     });
 
+    valid.forEach(checkFileQuality);
     setFiles((prev) => [...prev, ...valid].slice(0, 10));
   };
 
@@ -618,27 +798,106 @@ function ListPropertyContent() {
                     {...register('address')}
                   />
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <GlassInput
-                      type="number"
-                      step="any"
-                      placeholder="e.g. -6.7450 (optional)"
-                      label="Latitude"
-                      error={errors.latitude?.message}
-                      {...register('latitude', {
-                        setValueAs: toOptionalNumber,
-                      })}
+                  {/* Easy Location Assistant — No manual latitude/longitude knowledge required */}
+                  <div className="rounded-2xl p-4 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-500/20 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">
+                          <MapPin className="w-4 h-4 text-indigo-500" />
+                          Smart Property Pin & Auto Coordinates
+                        </p>
+                        <p className="text-xs text-gray-600 dark:text-gray-400">
+                          You don&apos;t need to know latitude or longitude. Use GPS if you are at the property, or type your city/village if listing remotely.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={useMyCurrentLocation}
+                        disabled={locatingGps}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 text-white text-xs font-semibold shadow-sm hover:opacity-95 disabled:opacity-60 shrink-0"
+                      >
+                        {locatingGps ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Crosshair className="w-3.5 h-3.5" />
+                        )}
+                        {locatingGps ? 'Detecting GPS...' : 'Use My Current GPS'}
+                      </button>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={locationQuery}
+                        onChange={(e) => setLocationQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void lookupPlaceByName();
+                          }
+                        }}
+                        placeholder="Not at the property? Type city, ward, or village (e.g. Njiro, Arusha or Mbezi Beach)"
+                        className="flex-1 rounded-xl px-3.5 py-2.5 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void lookupPlaceByName()}
+                        disabled={searchingLocation}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-semibold hover:opacity-90 disabled:opacity-60 shrink-0"
+                      >
+                        {searchingLocation ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Search className="w-3.5 h-3.5" />
+                        )}
+                        Find Place
+                      </button>
+                    </div>
+
+                    <LocationPickerMap
+                      latitude={typeof watchedLat === 'number' ? watchedLat : undefined}
+                      longitude={typeof watchedLng === 'number' ? watchedLng : undefined}
+                      onSelect={(lat, lng) => void handleMapPick(lat, lng)}
                     />
-                    <GlassInput
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 39.2800 (optional)"
-                      label="Longitude"
-                      error={errors.longitude?.message}
-                      {...register('longitude', {
-                        setValueAs: toOptionalNumber,
-                      })}
-                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                        {locationStatus ??
+                          (typeof watchedLat === 'number' && typeof watchedLng === 'number'
+                            ? `Pin set: ${watchedLat.toFixed(5)}, ${watchedLng.toFixed(5)}`
+                            : 'Tap GPS, Find Place, or click anywhere on the map above')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowRawCoords((s) => !s)}
+                        className="text-indigo-600 dark:text-indigo-400 underline hover:no-underline"
+                      >
+                        {showRawCoords ? 'Hide coordinates' : 'View / edit exact coordinates'}
+                      </button>
+                    </div>
+
+                    <div className={showRawCoords ? 'grid grid-cols-1 md:grid-cols-2 gap-3 pt-1' : 'hidden'}>
+                      <GlassInput
+                        type="number"
+                        step="any"
+                        placeholder="Auto-filled from map/GPS"
+                        label="Latitude (Auto-filled)"
+                        error={errors.latitude?.message}
+                        {...register('latitude', {
+                          setValueAs: toOptionalNumber,
+                        })}
+                      />
+                      <GlassInput
+                        type="number"
+                        step="any"
+                        placeholder="Auto-filled from map/GPS"
+                        label="Longitude (Auto-filled)"
+                        error={errors.longitude?.message}
+                        {...register('longitude', {
+                          setValueAs: toOptionalNumber,
+                        })}
+                      />
+                    </div>
                   </div>
 
                   {showRooms && (
@@ -816,8 +1075,8 @@ function ListPropertyContent() {
                 </div>
 
                 {files.length > 0 && (
-                  <div className="mt-6">
-                    <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+                  <div className="mt-6 space-y-3">
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
                       New photos to upload ({files.length})
                     </h3>
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
@@ -829,6 +1088,26 @@ function ListPropertyContent() {
                         />
                       ))}
                     </div>
+
+                    {Object.values(qualityWarnings).length > 0 && (
+                      <div className="rounded-xl p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-300/60 dark:border-amber-600/30 space-y-1">
+                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          Photo Quality Advisor
+                        </p>
+                        {Object.values(qualityWarnings).map((warn, idx) => (
+                          <p key={idx} className="text-xs text-amber-700 dark:text-amber-300">
+                            • {warn}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {existingPhotos.length + files.length > 0 && existingPhotos.length + files.length < 3 && (
+                  <div className="mt-4 rounded-xl p-3 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-200">
+                    Tip: Properties with at least <strong>3 clear photos</strong> (outside view, room/interior, and bathroom or view) receive far more bookings!
                   </div>
                 )}
 

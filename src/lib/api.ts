@@ -377,6 +377,43 @@ export const apiService = {
     data: { status: string; note?: string }
   ) => api.put(`/super-admin/payouts/${id}`, data),
   superAdminAuditLogs: () => api.get('/super-admin/audit-logs'),
+
+  // ---------- Location Geocode / Reverse Geocode ----------
+  geocodeLocation: (q: string, city?: string) =>
+    api.get('/search/geocode', { params: { q, ...(city ? { city } : {}) } }),
+  reverseGeocodeLocation: (lat: number, lng: number) =>
+    api.get('/search/reverse-geocode', { params: { lat, lng } }),
+
+  // ---------- Owner AI Co-Pilot & Social Marketing ----------
+  ownerAgentGetConfig: () => api.get('/owner-agent/config'),
+  ownerAgentSaveConfig: (data: {
+    autoReplyEnabled?: boolean;
+    channels?: string[];
+    languageMode?: string;
+    customInstructions?: string | null;
+    autoRemindMissingPhotos?: boolean;
+  }) => api.put('/owner-agent/config', data),
+  ownerAgentReplyInquiry: (data: {
+    channel: 'IN_APP' | 'EMAIL' | 'SMS' | 'WHATSAPP';
+    customerMessage: string;
+    customerName?: string;
+    listingId?: string;
+  }) => api.post('/owner-agent/reply-inquiry', data),
+  ownerAgentPhotoAudit: (notify = false) =>
+    api.get('/owner-agent/photo-audit', { params: notify ? { notify: 'true' } : undefined }),
+  ownerAgentPreviewSocialCopy: (listingId: string) =>
+    api.post('/owner-agent/social-copy', { listingId }),
+  ownerAgentGetSocialPosts: () => api.get('/owner-agent/social-posts'),
+  ownerAgentCreateSocialPost: (data: {
+    listingId: string;
+    frequency: 'ONCE_WEEKLY' | 'TWICE_WEEKLY' | 'THREE_TIMES_WEEKLY';
+    platforms: string[];
+    captionEn?: string;
+    captionSw?: string;
+    posterImageUrl?: string;
+  }) => api.post('/owner-agent/social-posts', data),
+  ownerAgentRunSocialPost: (id: string) => api.post(`/owner-agent/social-posts/${id}/run`),
+  ownerAgentDeleteSocialPost: (id: string) => api.delete(`/owner-agent/social-posts/${id}`),
 };
 
 export default api;
