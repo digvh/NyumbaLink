@@ -1,7 +1,7 @@
 // src/app/login/page.tsx
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -39,6 +39,11 @@ export default function LoginPage() {
   const { setAuth } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  // Quietly wake sleeping Render Free tier instance while user types credentials
+  useEffect(() => {
+    void fetch(`${API_BASE}/health`).catch(() => undefined);
+  }, []);
 
   const {
     register,
