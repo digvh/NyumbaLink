@@ -19,7 +19,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import toast from 'react-hot-toast';
 import { useAuthStore, normalizeUser } from '@/store/authStore';
-import { apiService, googleAuthUrl } from '@/lib/api';
+import { apiService, googleAuthUrl, API_BASE } from '@/lib/api';
 import GlassCard from '@/components/ui/GlassCard';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassInput from '@/components/ui/GlassInput';
@@ -69,9 +69,12 @@ export default function LoginPage() {
       toast.success('Welcome back!');
       router.push('/dashboard');
     } catch (error: unknown) {
-      const msg =
-        (error as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message ?? 'Invalid credentials';
+      const axiosErr = error as {
+        response?: { status?: number; data?: { message?: string } };
+      };
+      const msg = !axiosErr?.response
+        ? `Cannot reach backend server (${API_BASE}). Check NEXT_PUBLIC_API_URL in Vercel or start the local backend.`
+        : axiosErr.response.data?.message ?? 'Invalid credentials';
       toast.error(msg);
     } finally {
       setIsLoading(false);
