@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Car,
   Plane,
@@ -13,10 +14,13 @@ import {
   Loader2,
   CreditCard,
   CheckCircle2,
+  LocateFixed,
+  BellRing,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
+import { useNotificationStore } from '@/store/notificationStore';
 import { connectSocket } from '@/lib/socket';
 import Loading from '@/components/ui/Loading';
 
@@ -35,7 +39,18 @@ const ARUSHA_SPOTS = [
 ];
 
 export default function RidesPage() {
+  return (
+    <Suspense fallback={<Loading text="Loading NyumbaRide..." />}>
+      <RidesContent />
+    </Suspense>
+  );
+}
+
+function RidesContent() {
   const { user, token } = useAuthStore();
+  const addNotification = useNotificationStore((s) => s.add);
+  const searchParams = useSearchParams();
+  const rideIdParam = searchParams.get('rideId');
 
   const [pickTarget, setPickTarget] = useState<'pickup' | 'dropoff'>('dropoff');
   const [pickup, setPickup] = useState({
@@ -64,6 +79,16 @@ export default function RidesPage() {
   const [activeRide, setActiveRide] = useState<any | null>(null);
   const [driverLoc, setDriverLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [ratingStars, setRatingStars] = useState(5);
+
+  const syncRideIntoView = (r: any) => {
+    setActiveRide(r);
+    setPickup({ label: r.pickupAddress, lat: r.pickupLat, lng: r.pickupLng });
+    setDropoff({ label: r.dropoffAddress, lat: r.dropoffLat, lng: r.dropoffLng });
+    const dp = r.driverUser?.driverProfile;
+    if (dp?.currentLat != null && dp?.currentLng != null) {
+      setDriverLoc({ lat: dp.currentLat, lng: dp.currentLng });
+    }
+  };
 
   const fetchEstimate = async () => {
     setLoadingEst(true);
@@ -96,9 +121,19 @@ export default function RidesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickup.lat, pickup.lng, dropoff.lat, dropoff.lng]);
 
-  // Load any current active ride
+  // Load requested ?rideId= or any current active ride
   useEffect(() => {
     if (!user) return;
+    if (rideIdParam) {
+      apiService
+        .getRideDetail(rideIdParam)
+        .then((res) => {
+          if (res.data.ride) syncRideIntoView(res.data.ride);
+        })
+        .catch(() => {});
+      return;
+    }
+
     apiService
       .getMyRides()
       .then((res) => {
@@ -106,12 +141,12 @@ export default function RidesPage() {
         const current = list.find(
           (r: any) => !['PAID', 'CANCELLED'].includes(r.status)
         );
-        if (current) setActiveRide(current);
+        if (current) syncRideIntoView(current);
       })
       .catch(() => {});
-  }, [user]);
+  }, [user, rideIdParam]);
 
-  // Socket.io live ride tracking
+  // Socket.io live ride tracking & arrival alert
   useEffect(() => {
     if (!token || !activeRide?.id) return;
     const socket = connectSocket();
@@ -119,7 +154,7 @@ export default function RidesPage() {
     socket.emit('ride:join', { rideId: activeRide.id });
 
     const onAccepted = (data: { ride: any }) => {
-      setActiveRide(data.ride);
+      syncRideIntoView(data.ride);
       toast.success('Driver accepted your ride!');
     };
     const onStatus = (data: { ride: any }) => {
@@ -131,18 +166,50 @@ export default function RidesPage() {
         setDriverLoc({ lat: data.lat, lng: data.lng });
       }
     };
+    const onArrived = (data: { rideId: string; title: string; message: string }) => {
+      if (data.rideId === activeRide.id) {
+        toast.success(`🚕 ${data.title} ${data.message}`, { duration: 8000 });
+        addNotification({
+          type: 'SYSTEM',
+          title: data.title,
+          body: data.message,
+          link: `/rides?rideId=${data.rideId}`,
+        });
+      }
+    };
 
     socket.on('ride:accepted', onAccepted);
     socket.on('ride:status', onStatus);
     socket.on('ride:driver_location', onDriverLoc);
+    socket.on('ride:arrived', onArrived);
 
     return () => {
       socket.emit('ride:leave', { rideId: activeRide.id });
       socket.off('ride:accepted', onAccepted);
       socket.off('ride:status', onStatus);
       socket.off('ride:driver_location', onDriverLoc);
+      socket.off('ride:arrived', onArrived);
     };
-  }, [token, activeRide?.id]);
+  }, [token, activeRide?.id, addNotification]);
+
+  const handleUseMyGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      toast.error('Geolocation is not supported');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPickup({
+          label: 'My Current GPS Location',
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+        toast.success('Pickup set to your GPS location');
+      },
+      () => toast.error('Location access denied — tap the map or pick an Arusha spot'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const handleRequestRide = async () => {
     if (!user) {
@@ -166,7 +233,7 @@ export default function RidesPage() {
         scheduledFor: scheduledFor || undefined,
         flightNumber: flightNumber || undefined,
       });
-      setActiveRide(res.data.ride);
+      syncRideIntoView(res.data.ride);
       toast.success(res.data.message || 'Ride requested!');
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to request ride');
@@ -194,6 +261,7 @@ export default function RidesPage() {
     try {
       await apiService.cancelRide(activeRide.id, 'Cancelled by rider');
       setActiveRide(null);
+      setDriverLoc(null);
       toast.success('Ride cancelled');
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Could not cancel');
@@ -206,6 +274,7 @@ export default function RidesPage() {
       await apiService.rateRide(activeRide.id, { stars: ratingStars });
       toast.success('Thank you for rating your trip!');
       setActiveRide(null);
+      setDriverLoc(null);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Rating failed');
     }
@@ -243,6 +312,13 @@ export default function RidesPage() {
 
         {activeRide ? (
           <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-4">
+            {activeRide.status === 'ARRIVED' && (
+              <div className="p-3 rounded-xl bg-emerald-600 text-white flex items-center gap-2 text-xs font-bold animate-pulse">
+                <BellRing className="w-4 h-4 shrink-0" />
+                Your driver has arrived at pickup! Share Start PIN: {activeRide.startPin}
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
                 Status: {activeRide.status}
@@ -261,7 +337,9 @@ export default function RidesPage() {
               </p>
               <p>
                 <strong>Vehicle:</strong> {activeRide.vehicleType?.name}{' '}
-                {activeRide.vehicle ? `(${activeRide.vehicle.plateNumber})` : ''}
+                {activeRide.vehicle
+                  ? `(${activeRide.vehicle.makeModel} • ${activeRide.vehicle.plateNumber})`
+                  : ''}
               </p>
               <p>
                 <strong>Fare:</strong> {Number(activeRide.estimatedFare).toLocaleString()} TZS
@@ -269,9 +347,14 @@ export default function RidesPage() {
             </div>
 
             {activeRide.driverUser && (
-              <div className="p-3 rounded-xl bg-white dark:bg-gray-900 border text-xs">
+              <div className="p-3 rounded-xl bg-white dark:bg-gray-900 border text-xs space-y-1">
                 <p className="font-bold">Driver: {activeRide.driverUser.name}</p>
                 <p className="text-gray-500">Phone: {activeRide.driverUser.phone}</p>
+                <p className="text-emerald-600 font-semibold">
+                  {driverLoc
+                    ? `Live GPS visible on map (${driverLoc.lat.toFixed(4)}, ${driverLoc.lng.toFixed(4)})`
+                    : 'Waiting for driver GPS signal...'}
+                </p>
               </div>
             )}
 
@@ -336,7 +419,6 @@ export default function RidesPage() {
           </div>
         ) : (
           <>
-            {/* Pickup & Dropoff */}
             <div className="space-y-3">
               <div className="flex gap-2 text-xs">
                 <button
@@ -358,6 +440,13 @@ export default function RidesPage() {
                   }`}
                 >
                   Tap map = Dropoff
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUseMyGps}
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-600 font-semibold inline-flex items-center gap-1"
+                >
+                  <LocateFixed className="w-3.5 h-3.5" /> GPS
                 </button>
               </div>
 
@@ -411,7 +500,6 @@ export default function RidesPage() {
                 </select>
               </div>
 
-              {/* Optional Tourist Airport Flight & Schedule */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5">
                   <Plane className="w-3.5 h-3.5 text-gray-400" />
@@ -435,7 +523,6 @@ export default function RidesPage() {
               </div>
             </div>
 
-            {/* Vehicle Options */}
             <div className="space-y-2">
               <h2 className="text-xs font-bold uppercase text-gray-500">
                 Choose Any Ride
@@ -486,7 +573,6 @@ export default function RidesPage() {
               )}
             </div>
 
-            {/* Admin-Controlled Payment Provider */}
             <div className="space-y-2">
               <label className="text-xs font-bold uppercase text-gray-500 block">
                 Payment Method

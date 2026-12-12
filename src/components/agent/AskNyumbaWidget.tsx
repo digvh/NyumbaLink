@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Sparkles,
@@ -11,16 +11,27 @@ import {
   MapPin,
   Car,
   CheckCircle2,
+  Navigation,
+  BellRing,
+  Star,
+  ShieldCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
+import { useNotificationStore } from '@/store/notificationStore';
+import { connectSocket } from '@/lib/socket';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   listings?: any[];
   rideOptions?: any[];
+  rideContext?: {
+    city: string;
+    pickup: { address: string; lat: number; lng: number };
+    dropoff: { address: string; lat: number; lng: number };
+  } | null;
   pendingAction?: {
     type: 'CONFIRM_BOOKING' | 'CONFIRM_RIDE';
     summary: string;
@@ -35,12 +46,42 @@ const QUICK_PROMPTS = [
   'Airport pickup from Kilimanjaro Airport (JRO)',
 ];
 
+function playArrivalChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      gain.gain.setValueAtTime(0.12, now + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.12);
+      osc.stop(now + idx * 0.12 + 0.36);
+    });
+  } catch {
+    // ignore audio block
+  }
+}
+
 export default function AskNyumbaWidget() {
-  const { user } = useAuthStore();
+  const { user, token } = useAuthStore();
+  const addNotification = useNotificationStore((s) => s.add);
+
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | undefined>();
+  const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(null);
+  const [activeRide, setActiveRide] = useState<any | null>(null);
+  const [driverLoc, setDriverLoc] = useState<{ lat: number; lng: number; updatedAt?: string } | null>(null);
+
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
@@ -48,6 +89,99 @@ export default function AskNyumbaWidget() {
         'Habari! I am Ask Nyumba (powered by Gemini). Tell me your budget for a room/lodge, or ask me to request any NyumbaRide in Arusha!',
     },
   ]);
+
+  // Grab user GPS quietly if permitted
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setUserGps({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {},
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  }, []);
+
+  // Load current active ride if logged in
+  useEffect(() => {
+    if (!user) return;
+    apiService
+      .getMyRides()
+      .then((res) => {
+        const list = res.data.rides ?? [];
+        const current = list.find((r: any) => !['PAID', 'CANCELLED'].includes(r.status));
+        if (current) {
+          setActiveRide(current);
+          const dp = current.driverUser?.driverProfile;
+          if (dp?.currentLat != null && dp?.currentLng != null) {
+            setDriverLoc({ lat: dp.currentLat, lng: dp.currentLng });
+          }
+        }
+      })
+      .catch(() => {});
+  }, [user]);
+
+  // Global Socket.io listener for live driver location & arrival alerts
+  useEffect(() => {
+    if (!token) return;
+    const socket = connectSocket();
+    if (!socket) return;
+
+    if (activeRide?.id) {
+      socket.emit('ride:join', { rideId: activeRide.id });
+    }
+
+    const onAccepted = (data: { ride: any }) => {
+      setActiveRide(data.ride);
+      const dp = data.ride?.driverUser?.driverProfile;
+      if (dp?.currentLat != null && dp?.currentLng != null) {
+        setDriverLoc({ lat: dp.currentLat, lng: dp.currentLng });
+      }
+      toast.success(`Driver accepted: ${data.ride?.driverUser?.name ?? 'On the way!'}`);
+    };
+
+    const onStatus = (data: { ride: any }) => {
+      setActiveRide(data.ride);
+    };
+
+    const onDriverLoc = (data: { rideId: string; lat: number; lng: number; updatedAt?: string }) => {
+      setDriverLoc({ lat: data.lat, lng: data.lng, updatedAt: data.updatedAt });
+    };
+
+    const onArrived = (data: { rideId: string; title: string; message: string }) => {
+      playArrivalChime();
+      toast.success(`🚕 ${data.title} ${data.message}`, { duration: 8000 });
+      addNotification({
+        type: 'SYSTEM',
+        title: data.title,
+        body: data.message,
+        link: `/rides?rideId=${data.rideId}`,
+      });
+    };
+
+    const onNotif = (n: { title: string; message: string; link?: string }) => {
+      if (n.title && !n.title.toLowerCase().includes('arrived')) {
+        addNotification({
+          type: 'SYSTEM',
+          title: n.title,
+          body: n.message,
+          link: n.link,
+        });
+      }
+    };
+
+    socket.on('ride:accepted', onAccepted);
+    socket.on('ride:status', onStatus);
+    socket.on('ride:driver_location', onDriverLoc);
+    socket.on('ride:arrived', onArrived);
+    socket.on('notification:new', onNotif);
+
+    return () => {
+      socket.off('ride:accepted', onAccepted);
+      socket.off('ride:status', onStatus);
+      socket.off('ride:driver_location', onDriverLoc);
+      socket.off('ride:arrived', onArrived);
+      socket.off('notification:new', onNotif);
+    };
+  }, [token, activeRide?.id, addNotification]);
 
   const sendMessage = async (textToSend?: string) => {
     const text = (textToSend ?? input).trim();
@@ -66,6 +200,8 @@ export default function AskNyumbaWidget() {
       const res = await apiService.agentChat({
         conversationId,
         message: text,
+        userLat: userGps?.lat,
+        userLng: userGps?.lng,
         cityHint,
       });
 
@@ -78,6 +214,7 @@ export default function AskNyumbaWidget() {
           content: d.reply,
           listings: d.listings ?? [],
           rideOptions: d.rideOptions ?? [],
+          rideContext: d.rideContext ?? null,
           pendingAction: d.pendingAction ?? null,
         },
       ]);
@@ -99,13 +236,26 @@ export default function AskNyumbaWidget() {
     try {
       const res = await apiService.agentConfirm(action);
       toast.success(res.data.message || 'Confirmed!');
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: `✅ ${res.data.message}`,
-        },
-      ]);
+
+      if (action.type === 'CONFIRM_RIDE' && res.data.ride) {
+        const createdRide = res.data.ride;
+        setActiveRide(createdRide);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: `✅ ${res.data.message} Start PIN: ${createdRide.startPin}. You can track your driver live below and you will be notified as soon as they arrive!`,
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: `✅ ${res.data.message}`,
+          },
+        ]);
+      }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Confirmation failed');
     }
@@ -132,7 +282,6 @@ export default function AskNyumbaWidget() {
 
   return (
     <>
-      {/* Floating Button */}
       {!open && (
         <button
           type="button"
@@ -141,24 +290,62 @@ export default function AskNyumbaWidget() {
         >
           <Sparkles className="w-5 h-5" />
           Ask Nyumba
+          {activeRide && (
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+          )}
         </button>
       )}
 
-      {/* Chat Drawer */}
       {open && (
-        <div className="fixed bottom-4 right-4 z-[1100] w-[calc(100vw-2rem)] sm:w-[400px] h-[560px] max-h-[85vh] rounded-3xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-white/10 shadow-2xl flex flex-col overflow-hidden">
+        <div className="fixed bottom-4 right-4 z-[1100] w-[calc(100vw-2rem)] sm:w-[420px] h-[600px] max-h-[86vh] rounded-3xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-white/10 shadow-2xl flex flex-col overflow-hidden">
           <div className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-5 h-5" />
               <div>
                 <p className="font-bold text-sm">Ask Nyumba AI</p>
-                <p className="text-[11px] opacity-85">Rooms, Lodges & NyumbaRide</p>
+                <p className="text-[11px] opacity-85">Rooms, Lodges & Live NyumbaRide</p>
               </div>
             </div>
             <button onClick={() => setOpen(false)} className="p-1 hover:bg-white/20 rounded-lg">
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {/* Live Active Ride Banner inside Chat */}
+          {activeRide && (
+            <div
+              className={`px-3.5 py-2.5 border-b text-xs ${
+                activeRide.status === 'ARRIVED'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 text-emerald-900 dark:text-emerald-200'
+                  : 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 text-indigo-900 dark:text-indigo-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold flex items-center gap-1">
+                  <BellRing className="w-3.5 h-3.5" />
+                  Ride: {activeRide.status} • PIN {activeRide.startPin}
+                </span>
+                <Link
+                  href={`/rides?rideId=${activeRide.id}`}
+                  onClick={() => setOpen(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold text-[11px]"
+                >
+                  <Navigation className="w-3 h-3" /> Track Live
+                </Link>
+              </div>
+              {activeRide.driverUser && (
+                <p className="text-[11px] mt-1">
+                  Driver: <strong>{activeRide.driverUser.name}</strong> ({activeRide.driverUser.phone})
+                  {activeRide.vehicle ? ` • ${activeRide.vehicle.plateNumber}` : ''}
+                </p>
+              )}
+              {driverLoc && (
+                <p className="text-[11px] opacity-80">
+                  Live GPS: {driverLoc.lat.toFixed(4)}, {driverLoc.lng.toFixed(4)}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3 text-sm">
             {messages.map((m, idx) => (
@@ -167,7 +354,7 @@ export default function AskNyumbaWidget() {
                 className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed ${
+                  className={`max-w-[88%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed ${
                     m.role === 'user'
                       ? 'bg-indigo-600 text-white'
                       : 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100'
@@ -176,76 +363,146 @@ export default function AskNyumbaWidget() {
                   {m.content}
                 </div>
 
-                {/* Listing Cards */}
+                {/* Accurate Listing Cards */}
                 {m.listings && m.listings.length > 0 && (
                   <div className="mt-2 space-y-2 w-full">
                     {m.listings.map((l) => (
                       <div
                         key={l.id}
-                        className="p-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-800/70 flex gap-2.5 items-center"
+                        className="p-3 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-800/70 space-y-2"
                       >
-                        {l.photoUrl && (
-                          <img
-                            src={l.photoUrl}
-                            alt={l.title}
-                            className="w-14 h-14 rounded-lg object-cover shrink-0"
-                          />
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-bold text-xs truncate">{l.title}</p>
-                          <p className="text-[11px] text-gray-500">
-                            {l.city} • {l.priceTzs.toLocaleString()} TZS/{l.priceUnit}
-                          </p>
-                          <div className="flex gap-2 mt-1">
-                            <Link
-                              href={`/listing/${l.id}`}
-                              onClick={() => setOpen(false)}
-                              className="text-[11px] font-semibold text-indigo-600 hover:underline"
-                            >
-                              View & Book
-                            </Link>
-                            <Link
-                              href={`/navigate?to=${l.id}`}
-                              onClick={() => setOpen(false)}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-600 hover:underline"
-                            >
-                              <MapPin className="w-3 h-3" /> Directions
-                            </Link>
+                        <div className="flex gap-2.5 items-start">
+                          {l.photoUrl && (
+                            <img
+                              src={l.photoUrl}
+                              alt={l.title}
+                              className="w-16 h-16 rounded-lg object-cover shrink-0"
+                            />
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-xs flex items-center gap-1 truncate">
+                              {l.title}
+                              {l.isVerified && (
+                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                              )}
+                            </p>
+                            <p className="text-[11px] text-gray-500 truncate">
+                              {l.address ? `${l.address}, ` : ''}
+                              {l.city} ({l.region})
+                              {l.distanceKm != null ? ` • ${l.distanceKm} km away` : ''}
+                            </p>
+                            <p className="text-xs font-bold text-indigo-600 mt-0.5">
+                              {l.priceTzs.toLocaleString()} TZS / {l.priceUnit}{' '}
+                              <span className="text-[11px] font-normal text-gray-500">
+                                (${l.priceUsd})
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-gray-500 flex items-center gap-2 mt-0.5">
+                              <span className="inline-flex items-center gap-0.5">
+                                <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                                {l.averageRating} ({l.reviewCount})
+                              </span>
+                              {l.bedrooms != null && <span>• {l.bedrooms} bd</span>}
+                              {l.maxGuests != null && <span>• Max {l.maxGuests} guests</span>}
+                            </p>
                           </div>
+                        </div>
+
+                        {l.amenities?.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {l.amenities.slice(0, 4).map((am: string) => (
+                              <span
+                                key={am}
+                                className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-[10px]"
+                              >
+                                {am}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Link
+                            href={`/listing/${l.id}`}
+                            onClick={() => setOpen(false)}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold"
+                          >
+                            View & Book
+                          </Link>
+                          <Link
+                            href={`/navigate?to=${l.id}`}
+                            onClick={() => setOpen(false)}
+                            className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold text-emerald-600"
+                          >
+                            <MapPin className="w-3 h-3" /> Directions
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => void sendMessage(`Request a ride to ${l.title} in ${l.city}`)}
+                            className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[11px] font-semibold"
+                          >
+                            <Car className="w-3 h-3" /> Get Ride Here
+                          </button>
                         </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                {/* Ride Option Cards */}
+                {/* Accurate Ride Options with One-Tap Request */}
                 {m.rideOptions && m.rideOptions.length > 0 && (
                   <div className="mt-2 space-y-1.5 w-full">
-                    {m.rideOptions.slice(0, 4).map((o) => (
+                    {m.rideContext && (
+                      <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/30 text-[11px] text-gray-700 dark:text-gray-300">
+                        <strong>From:</strong> {m.rideContext.pickup.address}
+                        <br />
+                        <strong>To:</strong> {m.rideContext.dropoff.address}
+                      </div>
+                    )}
+                    {m.rideOptions.map((o) => (
                       <div
                         key={o.vehicleTypeId}
-                        className="p-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-800/70 flex items-center justify-between text-xs"
+                        className="p-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-800/70 flex items-center justify-between text-xs gap-2"
                       >
-                        <div className="flex items-center gap-2">
-                          <Car className="w-4 h-4 text-indigo-600" />
-                          <div>
-                            <p className="font-bold">{o.name}</p>
-                            <p className="text-[11px] text-gray-500">{o.etaMinutes} min away</p>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Car className="w-4 h-4 text-indigo-600 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="font-bold truncate">{o.name}</p>
+                            <p className="text-[11px] text-gray-500">
+                              {o.capacity} seats • {o.etaMinutes} min away •{' '}
+                              {(o.distanceMeters / 1000).toFixed(1)} km (
+                              {Math.max(1, Math.round(o.durationSeconds / 60))} min trip)
+                            </p>
                           </div>
                         </div>
-                        <Link
-                          href="/rides"
-                          onClick={() => setOpen(false)}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleConfirmAction({
+                              type: 'CONFIRM_RIDE',
+                              payload: {
+                                vehicleTypeId: o.vehicleTypeId,
+                                city: m.rideContext?.city ?? 'Arusha',
+                                pickupAddress:
+                                  m.rideContext?.pickup.address ?? 'Arusha Clock Tower',
+                                pickupLat: m.rideContext?.pickup.lat ?? -3.3694,
+                                pickupLng: m.rideContext?.pickup.lng ?? 36.6946,
+                                dropoffAddress:
+                                  m.rideContext?.dropoff.address ?? 'Njiro, Arusha',
+                                dropoffLat: m.rideContext?.dropoff.lat ?? -3.4017,
+                                dropoffLng: m.rideContext?.dropoff.lng ?? 36.7069,
+                              },
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold shrink-0 hover:bg-indigo-700"
                         >
-                          {o.estimatedFareTzs.toLocaleString()} TZS
-                        </Link>
+                          Request {o.estimatedFareTzs.toLocaleString()} TZS (${o.estimatedFareUsd})
+                        </button>
                       </div>
                     ))}
                   </div>
                 )}
 
-                {/* Explicit Confirmation Card */}
                 {m.pendingAction && (
                   <button
                     type="button"
@@ -266,7 +523,6 @@ export default function AskNyumbaWidget() {
             )}
           </div>
 
-          {/* Quick Chips */}
           <div className="px-3 py-1.5 flex gap-1.5 overflow-x-auto border-t border-gray-100 dark:border-white/10">
             {QUICK_PROMPTS.map((q) => (
               <button
@@ -280,7 +536,6 @@ export default function AskNyumbaWidget() {
             ))}
           </div>
 
-          {/* Input */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
