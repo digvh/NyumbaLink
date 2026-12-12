@@ -16,6 +16,11 @@ import {
   CheckCircle2,
   LocateFixed,
   BellRing,
+  ArrowUpDown,
+  Phone,
+  MessageCircle,
+  Globe,
+  Search,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
@@ -38,6 +43,24 @@ const ARUSHA_SPOTS = [
   { label: 'Njiro Complex, Arusha', lat: -3.4017, lng: 36.7069 },
   { label: 'Sakina, Arusha', lat: -3.3568, lng: 36.6647 },
   { label: 'Mount Meru View Hotel', lat: -3.365, lng: 36.695 },
+];
+
+const DEFAULT_PAYMENT_PROVIDERS = [
+  {
+    provider: 'AZAMPAY',
+    displayName: 'AzamPay (Tanzania: M-Pesa, Mixx by Yas, Airtel, Halopesa)',
+    isDefault: true,
+  },
+  {
+    provider: 'PESAPAL',
+    displayName: 'Pesapal (International: Visa, Mastercard & Foreign Cards)',
+    isDefault: false,
+  },
+  {
+    provider: 'CASH',
+    displayName: 'Cash (Pay Driver Directly)',
+    isDefault: false,
+  },
 ];
 
 export default function RidesPage() {
@@ -68,11 +91,14 @@ function RidesContent() {
 
   const [currency, setCurrency] = useState<'TZS' | 'USD'>('TZS');
   const [options, setOptions] = useState<any[]>([]);
-  const [providers, setProviders] = useState<any[]>([]);
+  const [providers, setProviders] = useState<any[]>(DEFAULT_PAYMENT_PROVIDERS);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [selectedProvider, setSelectedProvider] = useState<string>('AZAMPAY');
   const [azamMethod, setAzamMethod] = useState<string>('Mpesa');
   const [payPhone, setPayPhone] = useState<string>(user?.phone ?? '');
+  const [payEmail, setPayEmail] = useState<string>(user?.email ?? '');
+  const [customSearch, setCustomSearch] = useState('');
+  const [searchingPlace, setSearchingPlace] = useState(false);
   const [flightNumber, setFlightNumber] = useState('');
   const [scheduledFor, setScheduledFor] = useState('');
   const [loadingEst, setLoadingEst] = useState(false);
@@ -103,14 +129,21 @@ function RidesContent() {
         city: 'Arusha',
       });
       const opts = res.data.options ?? [];
-      const provs = res.data.paymentProviders ?? [];
+      const apiProvs: any[] = res.data.paymentProviders ?? [];
+      // Always guarantee AzamPay (Tanzania) + Pesapal (International Visa/Mastercard) + Cash appear
+      const mergedProvs = [...apiProvs];
+      for (const fallbackProv of DEFAULT_PAYMENT_PROVIDERS) {
+        if (!mergedProvs.some((p) => p.provider === fallbackProv.provider)) {
+          mergedProvs.push(fallbackProv);
+        }
+      }
       setOptions(opts);
-      setProviders(provs);
+      setProviders(mergedProvs);
       if (opts[0] && !opts.some((o: any) => o.vehicleTypeId === selectedVehicleId)) {
         setSelectedVehicleId(opts[1]?.vehicleTypeId ?? opts[0].vehicleTypeId);
       }
-      const defProv = provs.find((p: any) => p.isDefault) ?? provs[0];
-      if (defProv) setSelectedProvider(defProv.provider);
+      const defProv = mergedProvs.find((p: any) => p.isDefault) ?? mergedProvs[0];
+      if (defProv && !selectedProvider) setSelectedProvider(defProv.provider);
     } catch {
       toast.error('Could not calculate ride fare');
     } finally {
@@ -244,14 +277,77 @@ function RidesContent() {
     }
   };
 
-  const handlePayAzamPay = async () => {
+  const handleFindAnyPlace = async () => {
+    const q = customSearch.trim();
+    if (!q || q.length < 2) {
+      toast.error('Type any hotel, street, or airport (e.g. Sekei, Mount Meru Hotel, JRO)');
+      return;
+    }
+    try {
+      setSearchingPlace(true);
+      let found: { label: string; lat: number; lng: number } | null = null;
+      try {
+        const res = await apiService.geocodeLocation(q, 'Arusha');
+        const d = res.data as { lat: number; lng: number; displayName?: string };
+        found = { label: d.displayName ?? q, lat: d.lat, lng: d.lng };
+      } catch {
+        const nom = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tz&q=${encodeURIComponent(
+            `${q}, Tanzania`
+          )}`
+        );
+        if (nom.ok) {
+          const arr = (await nom.json()) as Array<{ lat: string; lon: string; display_name: string }>;
+          if (arr[0]) {
+            found = {
+              label: arr[0].display_name.split(',').slice(0, 2).join(', '),
+              lat: parseFloat(arr[0].lat),
+              lng: parseFloat(arr[0].lon),
+            };
+          }
+        }
+      }
+      if (!found) {
+        toast.error('Place not found — tap directly on the map or choose from dropdown');
+        return;
+      }
+      if (pickTarget === 'pickup') setPickup(found);
+      else setDropoff(found);
+      setCustomSearch('');
+      toast.success(`${pickTarget === 'pickup' ? 'Pickup' : 'Dropoff'} set to ${found.label}`);
+    } finally {
+      setSearchingPlace(false);
+    }
+  };
+
+  const handlePayRide = async () => {
     if (!activeRide) return;
     try {
+      const providerToUse = activeRide.paymentProvider || selectedProvider;
+      if (providerToUse === 'PESAPAL') {
+        const res = await apiService.initiatePesapalPayment({
+          targetType: 'RIDE',
+          targetId: activeRide.id,
+          email: payEmail || user?.email || undefined,
+          phone: payPhone || user?.phone || undefined,
+        });
+        const data = res.data as { redirectUrl?: string; message?: string };
+        if (data?.redirectUrl) {
+          window.open(data.redirectUrl, '_blank', 'noopener,noreferrer');
+        }
+        toast.success(data?.message || 'Pesapal Visa/Mastercard checkout ready!');
+        return;
+      }
+
       const res = await apiService.payForRide(activeRide.id, {
-        provider: selectedProvider,
+        provider: providerToUse,
         phone: payPhone || user?.phone,
         method: azamMethod,
       });
+      const rData = res.data as { redirectUrl?: string };
+      if (rData?.redirectUrl) {
+        window.open(rData.redirectUrl, '_blank', 'noopener,noreferrer');
+      }
       toast.success(res.data.message || 'Payment prompt sent!');
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Payment initiation failed');
@@ -349,9 +445,33 @@ function RidesContent() {
             </div>
 
             {activeRide.driverUser && (
-              <div className="p-3 rounded-xl bg-white dark:bg-gray-900 border text-xs space-y-1">
-                <p className="font-bold">Driver: {activeRide.driverUser.name}</p>
-                <p className="text-gray-500">Phone: {activeRide.driverUser.phone}</p>
+              <div className="p-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-white/10 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-gray-900 dark:text-white">
+                      Driver: {activeRide.driverUser.name}
+                    </p>
+                    <p className="text-gray-500">{activeRide.driverUser.phone}</p>
+                  </div>
+                  {activeRide.driverUser.phone && (
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={`tel:${activeRide.driverUser.phone}`}
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold inline-flex items-center gap-1"
+                      >
+                        <Phone className="w-3 h-3" /> Call
+                      </a>
+                      <a
+                        href={`https://wa.me/${String(activeRide.driverUser.phone).replace(/[^\d]/g, '')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
+                      >
+                        <MessageCircle className="w-3 h-3" /> WhatsApp
+                      </a>
+                    </div>
+                  )}
+                </div>
                 <p className="text-emerald-600 font-semibold">
                   {driverLoc
                     ? `Live GPS visible on map (${driverLoc.lat.toFixed(4)}, ${driverLoc.lng.toFixed(4)})`
@@ -364,10 +484,10 @@ function RidesContent() {
               {activeRide.paymentProvider !== 'CASH' &&
                 activeRide.paymentStatus !== 'SUCCESS' && (
                   <button
-                    onClick={handlePayAzamPay}
+                    onClick={handlePayRide}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
                   >
-                    <CreditCard className="w-4 h-4" /> Pay via {activeRide.paymentProvider}
+                    <CreditCard className="w-4 h-4" /> Pay via {activeRide.paymentProvider === 'PESAPAL' ? 'Pesapal (Visa/Card)' : activeRide.paymentProvider}
                   </button>
                 )}
 
@@ -445,10 +565,49 @@ function RidesContent() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    const prev = pickup;
+                    setPickup(dropoff);
+                    setDropoff(prev);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-semibold inline-flex items-center gap-1"
+                  title="Swap Pickup and Dropoff"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={handleUseMyGps}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-600 font-semibold inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 font-semibold inline-flex items-center gap-1"
                 >
                   <LocateFixed className="w-3.5 h-3.5" /> GPS
+                </button>
+              </div>
+
+              <div className="flex gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={customSearch}
+                    onChange={(e) => setCustomSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFindAnyPlace();
+                      }
+                    }}
+                    placeholder={`Search any ${pickTarget} (e.g. Sekei, Mount Meru Hotel)`}
+                    className="w-full pl-8 pr-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs text-gray-900 dark:text-white"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleFindAnyPlace()}
+                  disabled={searchingPlace}
+                  className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500 disabled:opacity-60"
+                >
+                  {searchingPlace ? '...' : 'Set'}
                 </button>
               </div>
 
@@ -610,23 +769,44 @@ function RidesContent() {
               </select>
 
               {selectedProvider === 'AZAMPAY' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={azamMethod}
-                    onChange={(e) => setAzamMethod(e.target.value)}
-                    className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                  >
-                    <option value="Mpesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">M-Pesa</option>
-                    <option value="TigoPesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Mixx by Yas (Tigo)</option>
-                    <option value="AirtelMoney" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Airtel Money</option>
-                    <option value="Halopesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Halopesa</option>
-                  </select>
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                    For Tanzania users — M-Pesa, Mixx by Yas, Airtel Money &amp; Halopesa
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={azamMethod}
+                      onChange={(e) => setAzamMethod(e.target.value)}
+                      className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                    >
+                      <option value="Mpesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">M-Pesa</option>
+                      <option value="TigoPesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Mixx by Yas (Tigo)</option>
+                      <option value="AirtelMoney" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Airtel Money</option>
+                      <option value="Halopesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Halopesa</option>
+                    </select>
+                    <input
+                      type="tel"
+                      placeholder="07XXXXXXXX"
+                      value={payPhone}
+                      onChange={(e) => setPayPhone(e.target.value)}
+                      className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {selectedProvider === 'PESAPAL' && (
+                <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/40 space-y-2">
+                  <p className="text-[11px] text-blue-700 dark:text-blue-300 font-medium flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
+                    For international visitors — Visa, Mastercard &amp; global cards via Pesapal
+                  </p>
                   <input
-                    type="tel"
-                    placeholder="07XXXXXXXX"
-                    value={payPhone}
-                    onChange={(e) => setPayPhone(e.target.value)}
-                    className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                    type="email"
+                    placeholder="Receipt email (e.g. visitor@email.com)"
+                    value={payEmail}
+                    onChange={(e) => setPayEmail(e.target.value)}
+                    className="w-full rounded-xl border border-blue-200 dark:border-blue-800/50 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
                   />
                 </div>
               )}

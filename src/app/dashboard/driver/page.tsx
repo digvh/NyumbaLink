@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Car,
   Power,
@@ -8,11 +9,49 @@ import {
   Wallet,
   Loader2,
   Navigation,
+  Phone,
+  MessageCircle,
+  MapPin,
+  Volume2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { connectSocket } from '@/lib/socket';
+
+const RideMap = dynamic(() => import('@/components/map/RideMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-full flex items-center justify-center text-xs text-gray-500">
+      Loading driver map...
+    </div>
+  ),
+});
+
+function playRideOfferChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [587.33, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.14, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.36);
+    });
+  } catch {
+    // ignore autoplay block
+  }
+}
 
 export default function DriverPortalPage() {
   const { user, token } = useAuthStore();
@@ -23,6 +62,7 @@ export default function DriverPortalPage() {
   const [loading, setLoading] = useState(true);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [payoutAmount, setPayoutAmount] = useState('10000');
+  const [driverGps, setDriverGps] = useState<{ lat: number; lng: number } | null>(null);
 
   // Application form
   const [form, setForm] = useState({
@@ -79,25 +119,32 @@ export default function DriverPortalPage() {
     if (!socket) return;
 
     const onOffer = (data: { ride: any }) => {
-      toast.success(`New ride request: ${data.ride.pickupAddress} → ${data.ride.dropoffAddress}`);
+      playRideOfferChime();
+      toast.success(`New ride request: ${data.ride.pickupAddress} → ${data.ride.dropoffAddress}`, {
+        duration: 7000,
+      });
       setAvailableRides((prev) => [data.ride, ...prev.filter((r) => r.id !== data.ride.id)]);
     };
     socket.on('ride:offer', onOffer);
 
-    const interval = setInterval(() => {
+    const pingLocation = () => {
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition((pos) => {
+          const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          setDriverGps(coords);
           const activeRide = myRides.find((r) =>
             ['ACCEPTED', 'DRIVER_ARRIVING', 'ARRIVED', 'IN_PROGRESS'].includes(r.status)
           );
           socket.emit('driver:location', {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
+            lat: coords.lat,
+            lng: coords.lng,
             rideId: activeRide?.id,
           });
         });
       }
-    }, 5000);
+    };
+    pingLocation();
+    const interval = setInterval(pingLocation, 5000);
 
     return () => {
       socket.off('ride:offer', onOffer);
@@ -118,17 +165,35 @@ export default function DriverPortalPage() {
 
   const handleToggleOnline = async () => {
     if (!driver) return;
-    try {
-      await apiService.updateDriverStatus({
-        isOnline: !driver.isOnline,
-        lat: -3.3869,
-        lng: 36.683,
-      });
-      toast.success(!driver.isOnline ? 'You are now ONLINE' : 'You are now OFFLINE');
-      void loadData();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Could not change status');
+    const nextOnline = !driver.isOnline;
+
+    const sendStatus = async (lat: number, lng: number) => {
+      try {
+        await apiService.updateDriverStatus({
+          isOnline: nextOnline,
+          lat,
+          lng,
+        });
+        setDriverGps({ lat, lng });
+        toast.success(
+          nextOnline ? 'You are now ONLINE & receiving rides' : 'You are now OFFLINE'
+        );
+        void loadData();
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message || 'Could not change status');
+      }
+    };
+
+    if (nextOnline && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => void sendStatus(pos.coords.latitude, pos.coords.longitude),
+        () => void sendStatus(-3.3636, 36.6953),
+        { enableHighAccuracy: true, timeout: 6000 }
+      );
+      return;
     }
+
+    await sendStatus(driver.currentLat ?? -3.3636, driver.currentLng ?? 36.6953);
   };
 
   const handleAccept = async (rideId: string) => {
@@ -229,11 +294,15 @@ export default function DriverPortalPage() {
           <select
             value={form.vehicleTypeId}
             onChange={(e) => setForm({ ...form, vehicleTypeId: e.target.value })}
-            className="w-full rounded-xl border px-3 py-2 bg-transparent"
+            className="w-full rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
             required
           >
             {vehicleTypes.map((vt) => (
-              <option key={vt.id} value={vt.id} className="text-gray-900">
+              <option
+                key={vt.id}
+                value={vt.id}
+                className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+              >
                 {vt.name}
               </option>
             ))}
@@ -338,6 +407,53 @@ export default function DriverPortalPage() {
         </div>
       )}
 
+      {/* Live Driver Dispatch Map */}
+      {driver.status === 'VERIFIED' && (() => {
+        const focusRide =
+          myRides.find((r) =>
+            ['ACCEPTED', 'DRIVER_ARRIVING', 'ARRIVED', 'IN_PROGRESS'].includes(r.status)
+          ) ?? availableRides[0];
+        const mapPickup = focusRide
+          ? {
+              label: focusRide.pickupAddress,
+              lat: focusRide.pickupLat,
+              lng: focusRide.pickupLng,
+            }
+          : {
+              label: 'Your Driver Location',
+              lat: driverGps?.lat ?? driver.currentLat ?? -3.3636,
+              lng: driverGps?.lng ?? driver.currentLng ?? 36.6953,
+            };
+        const mapDropoff = focusRide
+          ? {
+              label: focusRide.dropoffAddress,
+              lat: focusRide.dropoffLat,
+              lng: focusRide.dropoffLng,
+            }
+          : mapPickup;
+        return (
+          <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900">
+            <div className="px-4 py-2.5 border-b border-gray-100 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold flex items-center gap-1.5 text-gray-900 dark:text-white">
+                <MapPin className="w-4 h-4 text-indigo-500" />
+                {focusRide ? `Active Route: ${focusRide.pickupAddress} → ${focusRide.dropoffAddress}` : 'Live Dispatch Map'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                <Volume2 className="w-3.5 h-3.5" />
+                {driver.isOnline ? 'Live GPS & Audio Alerts Active' : 'Go Online to receive instant ride chimes'}
+              </span>
+            </div>
+            <div className="h-64 w-full">
+              <RideMap
+                pickup={mapPickup}
+                dropoff={mapDropoff}
+                driverLocation={driverGps ?? (driver.currentLat && driver.currentLng ? { lat: driver.currentLat, lng: driver.currentLng } : null)}
+              />
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Available Ride Offers */}
       {driver.status === 'VERIFIED' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -348,31 +464,48 @@ export default function DriverPortalPage() {
             {availableRides.length === 0 ? (
               <p className="text-xs text-gray-500">No open requests matching your vehicle right now.</p>
             ) : (
-              availableRides.map((r) => (
-                <div
-                  key={r.id}
-                  className="p-4 rounded-xl bg-gray-50 dark:bg-gray-800 space-y-2"
-                >
-                  <div className="flex justify-between">
-                    <span className="font-bold text-sm">{r.vehicleType?.name}</span>
-                    <span className="font-bold text-indigo-600">
-                      {Number(r.estimatedFare).toLocaleString()} TZS
-                    </span>
-                  </div>
-                  <p className="text-xs">
-                    <strong>Pickup:</strong> {r.pickupAddress}
-                  </p>
-                  <p className="text-xs">
-                    <strong>Dropoff:</strong> {r.dropoffAddress}
-                  </p>
-                  <button
-                    onClick={() => handleAccept(r.id)}
-                    className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+              availableRides.map((r) => {
+                const gross = Number(r.estimatedFare ?? 0);
+                const rate = Number(r.commissionRate ?? 15);
+                const net = Math.round(gross * (1 - rate / 100));
+                const distKm = ((r.distanceMeters ?? 0) / 1000).toFixed(1);
+                const mins = Math.max(1, Math.round((r.durationSeconds ?? 300) / 60));
+                return (
+                  <div
+                    key={r.id}
+                    className="p-4 rounded-xl bg-gray-50 dark:bg-gray-800 space-y-2"
                   >
-                    Accept Ride
-                  </button>
-                </div>
-              ))
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <span className="font-bold text-sm">{r.vehicleType?.name}</span>
+                        <p className="text-[11px] text-gray-500">
+                          {distKm} km • ~{mins} min trip • {r.paymentProvider}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-bold text-indigo-600 dark:text-indigo-400 block">
+                          {gross.toLocaleString()} TZS
+                        </span>
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          You keep ~{net.toLocaleString()} TZS
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-xs">
+                      <strong>Pickup:</strong> {r.pickupAddress}
+                    </p>
+                    <p className="text-xs">
+                      <strong>Dropoff:</strong> {r.dropoffAddress}
+                    </p>
+                    <button
+                      onClick={() => handleAccept(r.id)}
+                      className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 transition"
+                    >
+                      Accept Ride
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
 
@@ -387,14 +520,57 @@ export default function DriverPortalPage() {
               myRides.map((r) => (
                 <div
                   key={r.id}
-                  className="p-4 rounded-xl bg-gray-50 dark:bg-gray-800 space-y-2 text-xs"
+                  className="p-4 rounded-xl bg-gray-50 dark:bg-gray-800 space-y-2.5 text-xs"
                 >
                   <div className="flex justify-between font-bold">
-                    <span>{r.status}</span>
-                    <span>{Number(r.estimatedFare).toLocaleString()} TZS</span>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                      {r.status}
+                    </span>
+                    <span>{Number(r.estimatedFare).toLocaleString()} TZS ({r.paymentProvider})</span>
                   </div>
-                  <p>Rider: {r.rider?.name} ({r.rider?.phone})</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium">Rider: {r.rider?.name} ({r.rider?.phone})</p>
+                    {r.rider?.phone && (
+                      <div className="flex items-center gap-1.5">
+                        <a
+                          href={`tel:${r.rider.phone}`}
+                          className="px-2 py-1 rounded-lg bg-indigo-600 text-white font-semibold inline-flex items-center gap-1"
+                        >
+                          <Phone className="w-3 h-3" /> Call
+                        </a>
+                        <a
+                          href={`https://wa.me/${String(r.rider.phone).replace(/[^\d]/g, '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2 py-1 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
+                        >
+                          <MessageCircle className="w-3 h-3" /> WhatsApp
+                        </a>
+                      </div>
+                    )}
+                  </div>
                   <p>{r.pickupAddress} → {r.dropoffAddress}</p>
+
+                  {!['COMPLETED', 'PAID', 'CANCELLED'].includes(r.status) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${r.pickupLat},${r.pickupLng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-semibold text-blue-600 dark:text-blue-400"
+                      >
+                        Navigate to Pickup ↗
+                      </a>
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${r.dropoffLat},${r.dropoffLng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-semibold text-purple-600 dark:text-purple-400"
+                      >
+                        Navigate to Dropoff ↗
+                      </a>
+                    </div>
+                  )}
 
                   {r.status === 'ACCEPTED' && (
                     <button

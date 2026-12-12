@@ -261,6 +261,12 @@ export const apiService = {
     phone: string;
     method?: string;
   }) => api.post('/payments/azampay/initiate', data),
+  initiatePesapalPayment: (data: {
+    targetType: 'BOOKING' | 'RIDE';
+    targetId: string;
+    email?: string;
+    phone?: string;
+  }) => api.post('/payments/pesapal/initiate', data),
 
   // ---------- NyumbaRide (Rider & Driver) ----------
   getVehicleTypes: () => api.get('/rides/vehicle-types'),
