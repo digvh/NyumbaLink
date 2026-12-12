@@ -67,9 +67,9 @@ export default function MapStyleLayer({
         />
       )}
 
-      {/* Floating Map Style Switcher */}
-      <div className="leaflet-top leaflet-right" style={{ pointerEvents: 'auto' }}>
-        <div className="leaflet-control m-3 flex items-center gap-1 p-1 rounded-xl bg-white/90 dark:bg-gray-900/90 backdrop-blur-md shadow-lg border border-gray-200/70 dark:border-white/10">
+      {/* Floating Map Style Switcher (bottom-right so it never overlaps the navbar) */}
+      <div className="leaflet-bottom leaflet-right" style={{ pointerEvents: 'auto' }}>
+        <div className="leaflet-control mb-6 mr-3 flex items-center gap-1 p-1 rounded-xl bg-white/95 dark:bg-gray-900/95 backdrop-blur-md shadow-xl border border-gray-200/70 dark:border-white/10">
           {(
             [
               { id: 'street', label: 'Street' },
