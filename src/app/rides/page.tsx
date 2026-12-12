@@ -31,6 +31,8 @@ const RideMap = dynamic(() => import('@/components/map/RideMap'), {
 
 const ARUSHA_SPOTS = [
   { label: 'Arusha Clock Tower (Centre)', lat: -3.3694, lng: 36.6946 },
+  { label: 'Sekei, Arusha', lat: -3.3636, lng: 36.6953 },
+  { label: 'Mount Meru Hotel, Sekei', lat: -3.3642, lng: 36.6976 },
   { label: 'Kilimanjaro Int. Airport (JRO)', lat: -3.4294, lng: 37.0745 },
   { label: 'Arusha Airport (ARK)', lat: -3.3675, lng: 36.6333 },
   { label: 'Njiro Complex, Arusha', lat: -3.4017, lng: 36.7069 },
@@ -460,15 +462,22 @@ function RidesContent() {
                     const spot = ARUSHA_SPOTS.find((s) => s.label === e.target.value);
                     if (spot) setPickup(spot);
                   }}
-                  className="w-full rounded-xl border px-3 py-2 text-sm bg-transparent"
+                  className="w-full rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
                 >
                   {ARUSHA_SPOTS.map((s) => (
-                    <option key={s.label} value={s.label} className="text-gray-900">
+                    <option
+                      key={s.label}
+                      value={s.label}
+                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+                    >
                       {s.label}
                     </option>
                   ))}
                   {!ARUSHA_SPOTS.some((s) => s.label === pickup.label) && (
-                    <option value={pickup.label} className="text-gray-900">
+                    <option
+                      value={pickup.label}
+                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+                    >
                       {pickup.label}
                     </option>
                   )}
@@ -485,15 +494,22 @@ function RidesContent() {
                     const spot = ARUSHA_SPOTS.find((s) => s.label === e.target.value);
                     if (spot) setDropoff(spot);
                   }}
-                  className="w-full rounded-xl border px-3 py-2 text-sm bg-transparent"
+                  className="w-full rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
                 >
                   {ARUSHA_SPOTS.map((s) => (
-                    <option key={s.label} value={s.label} className="text-gray-900">
+                    <option
+                      key={s.label}
+                      value={s.label}
+                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+                    >
                       {s.label}
                     </option>
                   ))}
                   {!ARUSHA_SPOTS.some((s) => s.label === dropoff.label) && (
-                    <option value={dropoff.label} className="text-gray-900">
+                    <option
+                      value={dropoff.label}
+                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+                    >
                       {dropoff.label}
                     </option>
                   )}
@@ -580,10 +596,14 @@ function RidesContent() {
               <select
                 value={selectedProvider}
                 onChange={(e) => setSelectedProvider(e.target.value)}
-                className="w-full rounded-xl border px-3 py-2 text-sm bg-transparent"
+                className="w-full rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
               >
                 {providers.map((p) => (
-                  <option key={p.provider} value={p.provider} className="text-gray-900">
+                  <option
+                    key={p.provider}
+                    value={p.provider}
+                    className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+                  >
                     {p.displayName}
                   </option>
                 ))}
@@ -594,19 +614,19 @@ function RidesContent() {
                   <select
                     value={azamMethod}
                     onChange={(e) => setAzamMethod(e.target.value)}
-                    className="rounded-xl border px-3 py-2 text-xs bg-transparent"
+                    className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
                   >
-                    <option value="Mpesa" className="text-gray-900">M-Pesa</option>
-                    <option value="TigoPesa" className="text-gray-900">Mixx by Yas (Tigo)</option>
-                    <option value="AirtelMoney" className="text-gray-900">Airtel Money</option>
-                    <option value="Halopesa" className="text-gray-900">Halopesa</option>
+                    <option value="Mpesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">M-Pesa</option>
+                    <option value="TigoPesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Mixx by Yas (Tigo)</option>
+                    <option value="AirtelMoney" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Airtel Money</option>
+                    <option value="Halopesa" className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white">Halopesa</option>
                   </select>
                   <input
                     type="tel"
                     placeholder="07XXXXXXXX"
                     value={payPhone}
                     onChange={(e) => setPayPhone(e.target.value)}
-                    className="rounded-xl border px-3 py-2 text-xs bg-transparent"
+                    className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
                   />
                 </div>
               )}

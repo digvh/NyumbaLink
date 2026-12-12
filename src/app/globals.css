@@ -47,6 +47,21 @@ body {
   background: #0f172a;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
+select option {
+  background-color: #ffffff;
+  color: #111827;
+}
+
+html.dark select,
+html.dark select option {
+  background-color: #1f2937;
+  color: #f9fafb;
+}
+
 /* Animated Background */
 body::before {
   content: '';
