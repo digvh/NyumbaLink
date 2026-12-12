@@ -54,6 +54,19 @@ export async function getRoute({
   const route = data.routes[0];
   const leg = route.legs[0];
 
+  // Public OSRM demo server only serves the 'driving' profile and ignores
+  // 'walking' / 'cycling', so compute realistic travel times for those modes.
+  const MODE_SPEED_MPS: Record<TravelMode, number | null> = {
+    driving: null, // use OSRM's road-speed duration
+    cycling: 4.17, // ~15 km/h
+    walking: 1.39, // ~5 km/h
+  };
+
+  const overrideSpeed = MODE_SPEED_MPS[mode];
+  const totalDuration = overrideSpeed
+    ? Math.round(route.distance / overrideSpeed)
+    : route.duration;
+
   const geometry: [number, number][] = route.geometry.coordinates.map(
     (c: [number, number]) => [c[1], c[0]]
   );
@@ -62,7 +75,9 @@ export async function getRoute({
     instruction: buildInstruction(s, 'en'),
     instructionSw: buildInstruction(s, 'sw'),
     distance: s.distance,
-    duration: s.duration,
+    duration: overrideSpeed
+      ? Math.round(s.distance / overrideSpeed)
+      : s.duration,
     name: s.name || '',
     maneuver: {
       type: s.maneuver.type,
@@ -74,7 +89,7 @@ export async function getRoute({
 
   return {
     distance: route.distance,
-    duration: route.duration,
+    duration: totalDuration,
     geometry,
     steps,
   };
