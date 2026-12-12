@@ -385,6 +385,8 @@ export const apiService = {
   superAdminAuditLogs: () => api.get('/super-admin/audit-logs'),
 
   // ---------- Location Geocode / Reverse Geocode ----------
+  suggestPlaces: (q: string, city?: string) =>
+    api.get('/search/places', { params: { q, ...(city ? { city } : {}) } }),
   geocodeLocation: (q: string, city?: string) =>
     api.get('/search/geocode', { params: { q, ...(city ? { city } : {}) } }),
   reverseGeocodeLocation: (lat: number, lng: number) =>

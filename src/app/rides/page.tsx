@@ -88,6 +88,17 @@ function RidesContent() {
     lat: ARUSHA_SPOTS[3].lat,
     lng: ARUSHA_SPOTS[3].lng,
   });
+  const [pickupText, setPickupText] = useState(ARUSHA_SPOTS[0].label);
+  const [dropoffText, setDropoffText] = useState(ARUSHA_SPOTS[3].label);
+  const [pickupResults, setPickupResults] = useState<
+    Array<{ label: string; lat: number; lng: number }>
+  >([]);
+  const [dropoffResults, setDropoffResults] = useState<
+    Array<{ label: string; lat: number; lng: number }>
+  >([]);
+  const [pickupOpen, setPickupOpen] = useState(false);
+  const [dropoffOpen, setDropoffOpen] = useState(false);
+  const [resolvingField, setResolvingField] = useState<'pickup' | 'dropoff' | null>(null);
 
   const [currency, setCurrency] = useState<'TZS' | 'USD'>('TZS');
   const [options, setOptions] = useState<any[]>([]);
@@ -97,8 +108,6 @@ function RidesContent() {
   const [azamMethod, setAzamMethod] = useState<string>('Mpesa');
   const [payPhone, setPayPhone] = useState<string>(user?.phone ?? '');
   const [payEmail, setPayEmail] = useState<string>(user?.email ?? '');
-  const [customSearch, setCustomSearch] = useState('');
-  const [searchingPlace, setSearchingPlace] = useState(false);
   const [flightNumber, setFlightNumber] = useState('');
   const [scheduledFor, setScheduledFor] = useState('');
   const [loadingEst, setLoadingEst] = useState(false);
@@ -112,11 +121,135 @@ function RidesContent() {
     setActiveRide(r);
     setPickup({ label: r.pickupAddress, lat: r.pickupLat, lng: r.pickupLng });
     setDropoff({ label: r.dropoffAddress, lat: r.dropoffLat, lng: r.dropoffLng });
+    setPickupText(r.pickupAddress);
+    setDropoffText(r.dropoffAddress);
     const dp = r.driverUser?.driverProfile;
     if (dp?.currentLat != null && dp?.currentLng != null) {
       setDriverLoc({ lat: dp.currentLat, lng: dp.currentLng });
     }
   };
+
+  const fetchSuggestions = async (query: string) => {
+    const q = query.trim();
+    if (q.length < 2) {
+      return ARUSHA_SPOTS;
+    }
+    try {
+      const res = await apiService.suggestPlaces(q);
+      const list = (res.data as { places?: Array<{ label: string; lat: number; lng: number }> })
+        ?.places;
+      if (list && list.length > 0) return list;
+    } catch {
+      // direct Nominatim fallback below if backend unavailable
+    }
+
+    const localMatches = ARUSHA_SPOTS.filter((s) =>
+      s.label.toLowerCase().includes(q.toLowerCase())
+    );
+    try {
+      const nom = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tz&q=${encodeURIComponent(
+          `${q}, Tanzania`
+        )}`
+      );
+      if (nom.ok) {
+        const arr = (await nom.json()) as Array<{ lat: string; lon: string; display_name: string }>;
+        const osmList = arr.map((a) => ({
+          label: a.display_name.split(',').slice(0, 3).join(', '),
+          lat: parseFloat(a.lat),
+          lng: parseFloat(a.lon),
+        }));
+        return [...localMatches, ...osmList].slice(0, 7);
+      }
+    } catch {
+      // ignore
+    }
+    return localMatches;
+  };
+
+  useEffect(() => {
+    if (!pickupOpen) return;
+    const t = setTimeout(() => {
+      void fetchSuggestions(pickupText).then(setPickupResults);
+    }, 260);
+    return () => clearTimeout(t);
+  }, [pickupText, pickupOpen]);
+
+  useEffect(() => {
+    if (!dropoffOpen) return;
+    const t = setTimeout(() => {
+      void fetchSuggestions(dropoffText).then(setDropoffResults);
+    }, 260);
+    return () => clearTimeout(t);
+  }, [dropoffText, dropoffOpen]);
+
+  const applyCustomPlace = async (target: 'pickup' | 'dropoff', rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (!q || q.length < 2) {
+      toast.error('Type any street, hotel, or area name in Tanzania');
+      return;
+    }
+    try {
+      setResolvingField(target);
+      const list = await fetchSuggestions(q);
+      const chosen = list[0];
+      if (!chosen) {
+        toast.error('Location not found — try adding the city (e.g. "Sekei, Arusha") or tap the map');
+        return;
+      }
+      if (target === 'pickup') {
+        setPickup(chosen);
+        setPickupText(chosen.label);
+        setPickupOpen(false);
+      } else {
+        setDropoff(chosen);
+        setDropoffText(chosen.label);
+        setDropoffOpen(false);
+      }
+      toast.success(`${target === 'pickup' ? 'Pickup' : 'Dropoff'}: ${chosen.label}`);
+    } finally {
+      setResolvingField(null);
+    }
+  };
+
+  const applyCoordsFromMap = async (target: 'pickup' | 'dropoff', lat: number, lng: number) => {
+    const fallbackLabel = `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+    if (target === 'pickup') {
+      setPickup({ label: fallbackLabel, lat, lng });
+      setPickupText(fallbackLabel);
+    } else {
+      setDropoff({ label: fallbackLabel, lat, lng });
+      setDropoffText(fallbackLabel);
+    }
+    try {
+      const res = await apiService.reverseGeocodeLocation(lat, lng);
+      const d = res.data as { address?: string; city?: string; displayName?: string };
+      const cleanLabel =
+        d.address ||
+        [d.city].filter(Boolean).join(', ') ||
+        d.displayName?.split(',').slice(0, 2).join(', ') ||
+        fallbackLabel;
+      if (target === 'pickup') {
+        setPickup({ label: cleanLabel, lat, lng });
+        setPickupText(cleanLabel);
+      } else {
+        setDropoff({ label: cleanLabel, lat, lng });
+        setDropoffText(cleanLabel);
+      }
+    } catch {
+      // keep pinned label cleanly
+    }
+  };
+
+  // Pre-fill dropoff if linked via ?dropoff=...
+  useEffect(() => {
+    const dParam = searchParams.get('dropoff');
+    if (dParam && dParam.trim().length >= 2) {
+      setDropoffText(dParam);
+      void applyCustomPlace('dropoff', dParam);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const fetchEstimate = async () => {
     setLoadingEst(true);
@@ -234,14 +367,10 @@ function RidesContent() {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setPickup({
-          label: 'My Current GPS Location',
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        });
+        void applyCoordsFromMap('pickup', pos.coords.latitude, pos.coords.longitude);
         toast.success('Pickup set to your GPS location');
       },
-      () => toast.error('Location access denied — tap the map or pick an Arusha spot'),
+      () => toast.error('Location access denied — type your street or tap the map'),
       { enableHighAccuracy: true, timeout: 8000 }
     );
   };
@@ -274,49 +403,6 @@ function RidesContent() {
       toast.error(err?.response?.data?.message || 'Failed to request ride');
     } finally {
       setRequesting(false);
-    }
-  };
-
-  const handleFindAnyPlace = async () => {
-    const q = customSearch.trim();
-    if (!q || q.length < 2) {
-      toast.error('Type any hotel, street, or airport (e.g. Sekei, Mount Meru Hotel, JRO)');
-      return;
-    }
-    try {
-      setSearchingPlace(true);
-      let found: { label: string; lat: number; lng: number } | null = null;
-      try {
-        const res = await apiService.geocodeLocation(q, 'Arusha');
-        const d = res.data as { lat: number; lng: number; displayName?: string };
-        found = { label: d.displayName ?? q, lat: d.lat, lng: d.lng };
-      } catch {
-        const nom = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tz&q=${encodeURIComponent(
-            `${q}, Tanzania`
-          )}`
-        );
-        if (nom.ok) {
-          const arr = (await nom.json()) as Array<{ lat: string; lon: string; display_name: string }>;
-          if (arr[0]) {
-            found = {
-              label: arr[0].display_name.split(',').slice(0, 2).join(', '),
-              lat: parseFloat(arr[0].lat),
-              lng: parseFloat(arr[0].lon),
-            };
-          }
-        }
-      }
-      if (!found) {
-        toast.error('Place not found — tap directly on the map or choose from dropdown');
-        return;
-      }
-      if (pickTarget === 'pickup') setPickup(found);
-      else setDropoff(found);
-      setCustomSearch('');
-      toast.success(`${pickTarget === 'pickup' ? 'Pickup' : 'Dropoff'} set to ${found.label}`);
-    } finally {
-      setSearchingPlace(false);
     }
   };
 
@@ -569,6 +655,8 @@ function RidesContent() {
                     const prev = pickup;
                     setPickup(dropoff);
                     setDropoff(prev);
+                    setPickupText(dropoff.label);
+                    setDropoffText(prev.label);
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-semibold inline-flex items-center gap-1"
                   title="Swap Pickup and Dropoff"
@@ -584,95 +672,120 @@ function RidesContent() {
                 </button>
               </div>
 
-              <div className="flex gap-1.5">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={customSearch}
-                    onChange={(e) => setCustomSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void handleFindAnyPlace();
-                      }
-                    }}
-                    placeholder={`Search any ${pickTarget} (e.g. Sekei, Mount Meru Hotel)`}
-                    className="w-full pl-8 pr-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs text-gray-900 dark:text-white"
-                  />
+              {/* Editable Pickup Location */}
+              <div className="relative">
+                <label className="text-xs font-semibold text-gray-500 block mb-1">
+                  Pickup Location (type any place or tap map)
+                </label>
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-emerald-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={pickupText}
+                      onFocus={() => setPickupOpen(true)}
+                      onBlur={() => setTimeout(() => setPickupOpen(false), 180)}
+                      onChange={(e) => {
+                        setPickupText(e.target.value);
+                        setPickupOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void applyCustomPlace('pickup', pickupText);
+                        }
+                      }}
+                      placeholder="Where are you now? (e.g. Sekei, Kwa Mrombo...)"
+                      className="w-full pl-8 pr-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void applyCustomPlace('pickup', pickupText)}
+                    disabled={resolvingField === 'pickup'}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-60"
+                  >
+                    {resolvingField === 'pickup' ? '...' : 'Set'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleFindAnyPlace()}
-                  disabled={searchingPlace}
-                  className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500 disabled:opacity-60"
-                >
-                  {searchingPlace ? '...' : 'Set'}
-                </button>
+
+                {pickupOpen && pickupResults.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-2xl max-h-52 overflow-y-auto py-1">
+                    {pickupResults.map((s) => (
+                      <button
+                        key={`${s.label}-${s.lat}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setPickup(s);
+                          setPickupText(s.label);
+                          setPickupOpen(false);
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs text-gray-900 dark:text-gray-100 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div>
+              {/* Editable Dropoff Destination */}
+              <div className="relative">
                 <label className="text-xs font-semibold text-gray-500 block mb-1">
-                  Pickup (Arusha / JRO)
+                  Dropoff Destination (type anywhere you want to go)
                 </label>
-                <select
-                  value={pickup.label}
-                  onChange={(e) => {
-                    const spot = ARUSHA_SPOTS.find((s) => s.label === e.target.value);
-                    if (spot) setPickup(spot);
-                  }}
-                  className="w-full rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                >
-                  {ARUSHA_SPOTS.map((s) => (
-                    <option
-                      key={s.label}
-                      value={s.label}
-                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
-                    >
-                      {s.label}
-                    </option>
-                  ))}
-                  {!ARUSHA_SPOTS.some((s) => s.label === pickup.label) && (
-                    <option
-                      value={pickup.label}
-                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
-                    >
-                      {pickup.label}
-                    </option>
-                  )}
-                </select>
-              </div>
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-rose-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={dropoffText}
+                      onFocus={() => setDropoffOpen(true)}
+                      onBlur={() => setTimeout(() => setDropoffOpen(false), 180)}
+                      onChange={(e) => {
+                        setDropoffText(e.target.value);
+                        setDropoffOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void applyCustomPlace('dropoff', dropoffText);
+                        }
+                      }}
+                      placeholder="Where to? (e.g. Mount Meru Hotel, Tengeru, JRO...)"
+                      className="w-full pl-8 pr-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void applyCustomPlace('dropoff', dropoffText)}
+                    disabled={resolvingField === 'dropoff'}
+                    className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 disabled:opacity-60"
+                  >
+                    {resolvingField === 'dropoff' ? '...' : 'Set'}
+                  </button>
+                </div>
 
-              <div>
-                <label className="text-xs font-semibold text-gray-500 block mb-1">
-                  Dropoff Destination
-                </label>
-                <select
-                  value={dropoff.label}
-                  onChange={(e) => {
-                    const spot = ARUSHA_SPOTS.find((s) => s.label === e.target.value);
-                    if (spot) setDropoff(spot);
-                  }}
-                  className="w-full rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-                >
-                  {ARUSHA_SPOTS.map((s) => (
-                    <option
-                      key={s.label}
-                      value={s.label}
-                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
-                    >
-                      {s.label}
-                    </option>
-                  ))}
-                  {!ARUSHA_SPOTS.some((s) => s.label === dropoff.label) && (
-                    <option
-                      value={dropoff.label}
-                      className="bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
-                    >
-                      {dropoff.label}
-                    </option>
-                  )}
-                </select>
+                {dropoffOpen && dropoffResults.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-2xl max-h-52 overflow-y-auto py-1">
+                    {dropoffResults.map((s) => (
+                      <button
+                        key={`${s.label}-${s.lat}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setDropoff(s);
+                          setDropoffText(s.label);
+                          setDropoffOpen(false);
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs text-gray-900 dark:text-gray-100 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -830,11 +943,9 @@ function RidesContent() {
           pickup={pickup}
           dropoff={dropoff}
           driverLocation={driverLoc}
-          onMapPick={(lat, lng) => {
-            const label = `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-            if (pickTarget === 'pickup') setPickup({ label, lat, lng });
-            else setDropoff({ label, lat, lng });
-          }}
+          onMapPick={(lat, lng) => void applyCoordsFromMap(pickTarget, lat, lng)}
+          onPickupDrag={(lat, lng) => void applyCoordsFromMap('pickup', lat, lng)}
+          onDropoffDrag={(lat, lng) => void applyCoordsFromMap('dropoff', lat, lng)}
         />
       </div>
     </div>
