@@ -309,6 +309,27 @@ export default function ListingDetailPage() {
               </div>
             </GlassCard>
 
+            {(unitsData.length > 0 || isOwnerOfListing) &&
+              ['HOTEL', 'LODGE', 'SELF_CONTAINED_ROOM'].includes(listing.category) && (
+                <div id="room-selector">
+                  <Building3DSelector
+                    listingId={listing.id}
+                    listingTitle={listing.title}
+                    category={listing.category}
+                    priceType={listing.priceType}
+                    units={unitsData}
+                    selectedUnitId={selectedUnit?.id}
+                    canManage={Boolean(isOwnerOfListing)}
+                    onSelectUnit={(unit) => setSelectedUnit(unit)}
+                    onBookUnit={(unit) => {
+                      setSelectedUnit(unit);
+                      handleBook();
+                    }}
+                    onUnitsChanged={() => void refetchUnits()}
+                  />
+                </div>
+              )}
+
             <GlassCard padding="lg">
               <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-3">
                 About this property
@@ -336,25 +357,6 @@ export default function ListingDetailPage() {
                 </div>
               </GlassCard>
             )}
-
-            {(unitsData.length > 0 || isOwnerOfListing) &&
-              ['HOTEL', 'LODGE', 'SELF_CONTAINED_ROOM'].includes(listing.category) && (
-                <Building3DSelector
-                  listingId={listing.id}
-                  listingTitle={listing.title}
-                  category={listing.category}
-                  priceType={listing.priceType}
-                  units={unitsData}
-                  selectedUnitId={selectedUnit?.id}
-                  canManage={Boolean(isOwnerOfListing)}
-                  onSelectUnit={(unit) => setSelectedUnit(unit)}
-                  onBookUnit={(unit) => {
-                    setSelectedUnit(unit);
-                    handleBook();
-                  }}
-                  onUnitsChanged={() => void refetchUnits()}
-                />
-              )}
 
             {listing.latitude && listing.longitude && (
               <GlassCard padding="lg">
@@ -444,14 +446,33 @@ export default function ListingDetailPage() {
                   </span>
                 </div>
 
-                {selectedUnit && (
-                  <div className="mb-3 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs">
-                    <p className="font-bold text-indigo-700 dark:text-indigo-300">
-                      Selected: {selectedUnit.floorNumber === 0 ? 'Ground Floor' : `Floor ${selectedUnit.floorNumber}`} · Room {selectedUnit.unitNumber}
-                    </p>
-                    <p className="text-gray-600 dark:text-gray-400">
-                      {selectedUnit.price.toLocaleString()} {selectedUnit.currency}
-                    </p>
+                {unitsData.length > 0 && (
+                  <div className="mb-3 p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs space-y-1.5">
+                    {selectedUnit ? (
+                      <>
+                        <p className="font-bold text-indigo-700 dark:text-indigo-300">
+                          Selected: {selectedUnit.floorNumber === 0 ? 'Ground Floor' : `Floor ${selectedUnit.floorNumber}`} · Room {selectedUnit.unitNumber}
+                        </p>
+                        <p className="text-gray-600 dark:text-gray-400">
+                          {selectedUnit.price.toLocaleString()} {selectedUnit.currency}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="font-semibold text-indigo-700 dark:text-indigo-300">
+                        {unitsData.filter((u) => u.status === 'AVAILABLE').length} rooms available across floors
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById('room-selector')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                      }
+                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      {selectedUnit ? 'Change Floor / Room in 3D or Classic View →' : 'Choose Floor & Room (3D / Classic View) ↓'}
+                    </button>
                   </div>
                 )}
 
@@ -531,6 +552,8 @@ export default function ListingDetailPage() {
               ? `${selectedUnit.floorNumber === 0 ? 'Ground Floor' : `Floor ${selectedUnit.floorNumber}`} · Room ${selectedUnit.unitNumber}`
               : undefined
           }
+          units={unitsData}
+          onSelectUnit={(unit) => setSelectedUnit(unit)}
           onClose={() => setIsBookingOpen(false)}
           onSuccess={() => {
             setIsBookingOpen(false);

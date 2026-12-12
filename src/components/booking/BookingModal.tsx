@@ -3,12 +3,12 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { X, Calendar, Users, Loader2, AlertCircle } from 'lucide-react';
+import { X, Calendar, Users, AlertCircle, Box, LayoutGrid, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
-import { useAuthStore } from '@/store/authStore';
 import { formatPrice } from '@/utils/helpers';
 import GlassButton from '@/components/ui/GlassButton';
+import type { BuildingUnitItem } from '@/components/listing/Building3DSelector';
 
 interface BookingModalProps {
   listingId: string;
@@ -18,6 +18,8 @@ interface BookingModalProps {
   maxGuests?: number | null;
   unitId?: string;
   unitLabel?: string;
+  units?: BuildingUnitItem[];
+  onSelectUnit?: (unit: BuildingUnitItem) => void;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -30,15 +32,33 @@ export default function BookingModal({
   maxGuests,
   unitId,
   unitLabel,
+  units = [],
+  onSelectUnit,
   onClose,
   onSuccess,
 }: BookingModalProps) {
-  const { user } = useAuthStore();
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [guests, setGuests] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [roomMode, setRoomMode] = useState<'3d' | 'classic'>('3d');
+  const [localUnitId, setLocalUnitId] = useState<string | undefined>(unitId);
+
+  const selectedUnit = units.find((u) => u.id === (localUnitId ?? unitId));
+  const effectivePrice = selectedUnit ? selectedUnit.price : price;
+  const effectiveUnitId = selectedUnit?.id ?? unitId;
+  const effectiveUnitLabel = selectedUnit
+    ? `${selectedUnit.floorNumber === 0 ? 'Ground Floor' : `Floor ${selectedUnit.floorNumber}`} · Room ${selectedUnit.unitNumber}`
+    : unitLabel;
+
+  const floorsMap = new Map<number, BuildingUnitItem[]>();
+  for (const u of units) {
+    const arr = floorsMap.get(u.floorNumber) ?? [];
+    arr.push(u);
+    floorsMap.set(u.floorNumber, arr);
+  }
+  const floors = Array.from(floorsMap.entries()).sort((a, b) => b[0] - a[0]);
 
   const today = new Date().toISOString().split('T')[0];
 
@@ -49,12 +69,12 @@ export default function BookingModal({
     const nights = Math.round((end.getTime() - start.getTime()) / (1000 * 3600 * 24));
     if (nights <= 0) return 0;
 
-    if (priceType === 'PER_NIGHT') return price * nights;
+    if (priceType === 'PER_NIGHT') return effectivePrice * nights;
     if (priceType === 'PER_MONTH') {
       const months = nights / 30;
-      return Math.ceil(months * price);
+      return Math.ceil(months * effectivePrice);
     }
-    return price;
+    return effectivePrice;
   };
 
   const total = calculateTotal();
@@ -83,7 +103,7 @@ export default function BookingModal({
       setIsLoading(true);
       await apiService.createBooking({
         listingId,
-        unitId,
+        unitId: effectiveUnitId,
         checkIn,
         checkOut,
         guests,
@@ -109,7 +129,7 @@ export default function BookingModal({
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="w-full max-w-md bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden relative"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-3xl shadow-2xl relative"
       >
         <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-800">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Book this property</h2>
@@ -124,8 +144,124 @@ export default function BookingModal({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <p className="text-sm text-gray-600 dark:text-gray-400 truncate">
             {listingTitle}
-            {unitLabel ? ` · ${unitLabel}` : ''}
+            {effectiveUnitLabel ? ` · ${effectiveUnitLabel}` : ''}
           </p>
+
+          {units.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-indigo-800 dark:text-indigo-200">
+                  Select Floor & Room
+                </span>
+                <div className="inline-flex rounded-lg bg-white/80 dark:bg-gray-800 p-0.5 border border-indigo-200/50 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setRoomMode('3d')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold ${
+                      roomMode === '3d' ? 'bg-indigo-600 text-white' : 'text-gray-600 dark:text-gray-300'
+                    }`}
+                  >
+                    <Box className="w-3 h-3" /> 3D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoomMode('classic')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold ${
+                      roomMode === 'classic' ? 'bg-indigo-600 text-white' : 'text-gray-600 dark:text-gray-300'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3 h-3" /> Classic
+                  </button>
+                </div>
+              </div>
+
+              {roomMode === '3d' ? (
+                <div
+                  className="rounded-xl bg-slate-900 p-3 text-white overflow-hidden"
+                  style={{ perspective: '900px' }}
+                >
+                  <div
+                    className="space-y-1.5 mx-auto max-w-[240px]"
+                    style={{ transform: 'rotateX(22deg) rotateZ(-6deg)', transformStyle: 'preserve-3d' }}
+                  >
+                    {floors.map(([floorNum, floorUnits]) => (
+                      <div key={floorNum} className="p-1.5 rounded-lg bg-slate-800/90 border border-slate-600/70">
+                        <div className="text-[10px] font-bold text-indigo-200 mb-1">
+                          {floorNum === 0 ? 'Ground Floor (G)' : `Floor ${floorNum}`}
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {floorUnits.map((u) => {
+                            const isSel = u.id === effectiveUnitId;
+                            const avail = u.status === 'AVAILABLE';
+                            return (
+                              <button
+                                key={u.id}
+                                type="button"
+                                disabled={!avail}
+                                onClick={() => {
+                                  setLocalUnitId(u.id);
+                                  onSelectUnit?.(u);
+                                }}
+                                className={`h-7 rounded text-[10px] font-bold transition ${
+                                  isSel
+                                    ? 'bg-cyan-400 text-slate-950 ring-2 ring-white'
+                                    : avail
+                                    ? 'bg-emerald-500/85 hover:bg-emerald-400 text-white'
+                                    : 'bg-rose-500/50 text-white/60 cursor-not-allowed'
+                                }`}
+                                title={`${u.unitNumber} · ${u.viewType} · ${u.price.toLocaleString()} ${u.currency}`}
+                              >
+                                {u.unitNumber}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                  {units.map((u) => {
+                    const isSel = u.id === effectiveUnitId;
+                    const avail = u.status === 'AVAILABLE';
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        disabled={!avail}
+                        onClick={() => {
+                          setLocalUnitId(u.id);
+                          onSelectUnit?.(u);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition ${
+                          isSel
+                            ? 'border-indigo-600 bg-white dark:bg-gray-900 font-bold'
+                            : avail
+                            ? 'border-gray-200 dark:border-white/10 bg-white/70 dark:bg-gray-900/50 hover:border-indigo-300'
+                            : 'border-gray-200/50 opacity-50 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-gray-900 dark:text-white">
+                          {isSel && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />}
+                          {u.floorNumber === 0 ? 'Ground Floor' : `Floor ${u.floorNumber}`} · Room {u.unitNumber} ({u.viewType})
+                        </span>
+                        <span className="text-indigo-600 dark:text-indigo-400 font-bold">
+                          {avail ? `${u.price.toLocaleString()} ${u.currency}` : u.status}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {selectedUnit && (
+                <p className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  Selected: {effectiveUnitLabel} · {selectedUnit.price.toLocaleString()} {selectedUnit.currency}
+                </p>
+              )}
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 flex items-start gap-2">
@@ -185,7 +321,7 @@ export default function BookingModal({
             <div className="mt-4 p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/30">
               <div className="flex justify-between text-sm text-gray-700 dark:text-gray-300 mb-1">
                 <span>Price × {nights} {priceType === 'PER_NIGHT' ? 'night(s)' : 'period'}</span>
-                <span>{formatPrice(price, 'TZS')}</span>
+                <span>{formatPrice(effectivePrice, 'TZS')}</span>
               </div>
               <div className="flex justify-between font-bold text-gray-900 dark:text-white mt-2 pt-2 border-t border-indigo-200/50 dark:border-indigo-900/50">
                 <span>Total</span>
