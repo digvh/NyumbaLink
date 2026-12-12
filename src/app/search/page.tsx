@@ -4,7 +4,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
-import { Search, SlidersHorizontal, MapPin, LocateFixed } from 'lucide-react';
+import { Search, SlidersHorizontal, MapPin, LocateFixed, ChevronDown } from 'lucide-react';
 import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
 import { useQuery } from '@tanstack/react-query';
 import { apiService } from '@/lib/api';
@@ -148,6 +148,7 @@ export default function SearchPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedListing, setSelectedListing] = useState<string | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [cityMenuOpen, setCityMenuOpen] = useState(false);
 
   useEffect(() => {
     if (location) return;
@@ -332,21 +333,38 @@ export default function SearchPage() {
             </div>
 
             <div className="flex items-center justify-between gap-2 mb-3 text-xs">
-              <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+              <div className="relative flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
                 <MapPin className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Location:</span>
-                <select
-                  aria-label="Select search city"
-                  value={activeCityName}
-                  onChange={(e) => handleSelectCity(e.target.value)}
-                  className="bg-white/60 dark:bg-gray-800/60 border border-white/30 dark:border-white/10 rounded-lg px-2 py-1 font-semibold text-gray-900 dark:text-white outline-none cursor-pointer"
+                <button
+                  type="button"
+                  onClick={() => setCityMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1 font-semibold text-gray-900 dark:text-white shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition"
                 >
-                  {TANZANIA_CITIES.map((c) => (
-                    <option key={c.name} value={c.name} className="text-gray-900">
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <span>{activeCityName}</span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                </button>
+                {cityMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-44 rounded-xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-white/10 py-1 z-50">
+                    {TANZANIA_CITIES.map((c) => (
+                      <button
+                        key={c.name}
+                        type="button"
+                        onClick={() => {
+                          handleSelectCity(c.name);
+                          setCityMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-xs font-medium transition ${
+                          c.name === activeCityName
+                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold'
+                            : 'text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
+                        }`}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <button
                 type="button"

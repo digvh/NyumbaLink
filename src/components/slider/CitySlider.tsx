@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
 import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
 import { mockListings } from '@/data/mockListings';
 import { apiService } from '@/lib/api';
@@ -18,6 +18,7 @@ export default function CitySlider() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [userCity, setUserCity] = useState<string | null>(null);
+  const [cityMenuOpen, setCityMenuOpen] = useState(false);
   const [allListings, setAllListings] = useState<Listing[]>(mockListings);
 
   // Load real listings from backend API (keep mock fallback if offline)
@@ -174,22 +175,42 @@ export default function CitySlider() {
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.5 }}
-          className="absolute top-6 left-6 z-20 flex items-center gap-2 px-4 py-2 rounded-full bg-white/20 backdrop-blur-xl border border-white/30"
+          className="absolute top-6 left-6 z-30"
         >
-          <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-          <span className="text-white text-sm font-medium">Your area:</span>
-          <select
-            aria-label="Select your city"
-            value={userCity}
-            onChange={(e) => handleCitySelect(e.target.value)}
-            className="bg-transparent text-white text-sm font-semibold outline-none cursor-pointer"
-          >
-            {TANZANIA_CITIES.map((c) => (
-              <option key={c.name} value={c.name} className="text-gray-900">
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setCityMenuOpen((prev) => !prev)}
+              className="flex items-center gap-2 px-4 py-2 rounded-full bg-black/50 backdrop-blur-xl border border-white/30 text-white text-sm font-medium hover:bg-black/65 transition"
+            >
+              <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+              <span>Your area:</span>
+              <span className="font-semibold">{userCity}</span>
+              <ChevronDown className="w-4 h-4 opacity-80" />
+            </button>
+
+            {cityMenuOpen && (
+              <div className="absolute left-0 mt-2 w-48 rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-white/10 py-1.5 z-50">
+                {TANZANIA_CITIES.map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() => {
+                      handleCitySelect(c.name);
+                      setCityMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-4 py-2 text-sm font-medium transition ${
+                      c.name === userCity
+                        ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold'
+                        : 'text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </motion.div>
       )}
 
