@@ -170,6 +170,14 @@ export const EN_TO_SW: Record<string, string> = {
   "Browse saved listings you've visited": 'Vinjari matangazo uliyoyatembelea awali',
   'Tap map to set exact location': 'Gusa ramani kuweka eneo kamili',
   'Exact street/ward (e.g. Sekei, Arusha)': 'Mtaa/kata kamili (mf. Sekei, Arusha)',
+  'Pin': 'Weka Alama',
+  'Tap Map': 'Gusa Ramani',
+  'Set Area': 'Weka Eneo',
+  'Locating...': 'Inatafuta...',
+  'Radius:': 'Umbali:',
+  'All TZ': 'TZ Yote',
+  'Location access is off. Pick your city, type your street, or tap Pin to see nearby stays.':
+    'Ruhusa ya eneo imezimwa. Chagua jiji lako, andika mtaa wako, au gusa Weka Alama kuona malazi ya karibu.',
   'All listings are verified by our team': 'Matangazo yote yanathibitishwa na timu yetu',
 
   // Listing Details, Reviews, 3D Building Selector & Booking
@@ -730,6 +738,16 @@ const REGEX_PATTERNS: Array<{ re: RegExp; sw: (...args: string[]) => string }> =
   {
     re: /^Room\s+(\S+)$/i,
     sw: (_m, n) => `Chumba ${n}`,
+  },
+  {
+    re: /^Approximate location \(±([\d.]+) km\)\. Type your street or tap Pin for exact nearby lodges\.$/i,
+    sw: (_m, km) =>
+      `Eneo la makadirio (± km ${km}). Andika mtaa wako au gusa Weka Alama kupata loji za karibu kamili.`,
+  },
+  {
+    re: /^No registered properties within (\d+) km — showing closest \(([\d.]+) km away\)\.$/i,
+    sw: (_m, r, d) =>
+      `Hakuna nyumba zilizosajiliwa ndani ya km ${r} — inaonyesha iliyo karibu zaidi (km ${d}).`,
   },
 ];
 

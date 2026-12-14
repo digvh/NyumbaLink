@@ -1,10 +1,10 @@
 // src/app/search/page.tsx
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
-import { Search, SlidersHorizontal, MapPin, LocateFixed, ChevronDown, Crosshair } from 'lucide-react';
+import { Search, SlidersHorizontal, MapPin, LocateFixed, ChevronDown, Crosshair, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
 import { useQuery } from '@tanstack/react-query';
@@ -12,6 +12,7 @@ import { apiService } from '@/lib/api';
 import type { NearbyLandmarkPin } from '@/components/map/PropertyMap';
 import { useSearchStore } from '@/store/searchStore';
 import { useUIStore } from '@/store/uiStore';
+import { acquireSmartPosition, type LocationSource } from '@/hooks/useSmartLocation';
 import { ListingCategory, type Listing } from '@/types/listing';
 import Loading from '@/components/ui/Loading';
 import GlassButton from '@/components/ui/GlassButton';
@@ -158,6 +159,8 @@ const QUICK_TANZANIA_SPOTS: Array<{ keys: string[]; label: string; lat: number; 
 export default function SearchPage() {
   const {
     location,
+    locationSource,
+    accuracyMeters,
     radius,
     maxPrice,
     minPrice,
@@ -165,6 +168,7 @@ export default function SearchPage() {
     sortBy,
     currency,
     setLocation,
+    setRadius,
     setMaxPrice,
     setCategory,
     toggleCurrency,
@@ -180,12 +184,31 @@ export default function SearchPage() {
   const [findingArea, setFindingArea] = useState(false);
   const [pinLocationMode, setPinLocationMode] = useState(false);
   const [nearbyLandmarks, setNearbyLandmarks] = useState<NearbyLandmarkPin[]>([]);
+  const [gpsPromptNeeded, setGpsPromptNeeded] = useState(false);
+  const [gpsDetecting, setGpsDetecting] = useState(false);
+  const activeGpsCancelRef = useRef<(() => void) | null>(null);
 
-  const saveAndApplyLocation = (lat: number, lng: number, label?: string) => {
-    setLocation({ lat, lng });
+  const saveAndApplyLocation = (
+    lat: number,
+    lng: number,
+    label?: string,
+    source: LocationSource = 'manual',
+    accuracy: number | null = null
+  ) => {
+    setLocation({ lat, lng }, { source, accuracyMeters: accuracy });
     const resolvedLabel = label ?? findNearestCity(lat, lng).name;
     setAreaLabel(resolvedLabel);
-    if (typeof window !== 'undefined') {
+    if (source !== 'default') {
+      setGpsPromptNeeded(false);
+    }
+
+    const shouldPersist =
+      source === 'manual' ||
+      source === 'pin' ||
+      source === 'city' ||
+      (source === 'gps' && (accuracy === null || accuracy <= 1500));
+
+    if (shouldPersist && typeof window !== 'undefined') {
       localStorage.setItem(
         'nyumbalink_exact_location',
         JSON.stringify({ lat, lng, label: resolvedLabel })
@@ -197,17 +220,21 @@ export default function SearchPage() {
     }
   };
 
-  const resolveLabelForCoords = async (lat: number, lng: number) => {
+  const resolveLabelForCoords = async (
+    lat: number,
+    lng: number,
+    source: LocationSource = 'pin',
+    accuracy: number | null = null
+  ) => {
     try {
       const res = await apiService.reverseGeocodeLocation(lat, lng);
       const d = res.data as { city?: string; region?: string };
       const label = [d.city, d.region].filter(Boolean).join(', ');
       if (label) {
-        saveAndApplyLocation(lat, lng, label);
+        saveAndApplyLocation(lat, lng, label, source, accuracy);
         return;
       }
     } catch {
-      // try direct OSM Nominatim if backend unavailable
       try {
         const res = await fetch(
           `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`
@@ -220,7 +247,7 @@ export default function SearchPage() {
           const cty = j.address?.city;
           const label = [sub, cty].filter(Boolean).join(', ');
           if (label) {
-            saveAndApplyLocation(lat, lng, label);
+            saveAndApplyLocation(lat, lng, label, source, accuracy);
             return;
           }
         }
@@ -228,20 +255,20 @@ export default function SearchPage() {
         // ignore
       }
     }
-    saveAndApplyLocation(lat, lng);
+    saveAndApplyLocation(lat, lng, undefined, source, accuracy);
   };
 
   useEffect(() => {
     if (location) return;
 
-    const applySavedOrIpFallback = async () => {
+    const applySavedOrPromptDefault = () => {
       if (typeof window !== 'undefined') {
         const exactRaw = localStorage.getItem('nyumbalink_exact_location');
         if (exactRaw) {
           try {
             const parsed = JSON.parse(exactRaw) as { lat: number; lng: number; label?: string };
             if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
-              setLocation({ lat: parsed.lat, lng: parsed.lng });
+              setLocation({ lat: parsed.lat, lng: parsed.lng }, { source: 'saved', accuracyMeters: null });
               setAreaLabel(parsed.label ?? findNearestCity(parsed.lat, parsed.lng).name);
               return;
             }
@@ -253,44 +280,31 @@ export default function SearchPage() {
         if (savedCityName) {
           const savedCity = getCityByName(savedCityName);
           if (savedCity) {
-            setLocation({ lat: savedCity.lat, lng: savedCity.lng });
+            setLocation({ lat: savedCity.lat, lng: savedCity.lng }, { source: 'city', accuracyMeters: null });
             setAreaLabel(savedCity.name);
             return;
           }
         }
       }
 
-      // IP geolocation fallback when GPS is blocked and no manual city was picked
-      try {
-        const res = await fetch('https://ipapi.co/json/', {
-          signal: AbortSignal.timeout(4000),
-        });
-        if (res.ok) {
-          const ip = (await res.json()) as { latitude?: number; longitude?: number; city?: string };
-          if (typeof ip.latitude === 'number' && typeof ip.longitude === 'number') {
-            saveAndApplyLocation(ip.latitude, ip.longitude, ip.city ?? undefined);
-            return;
-          }
-        }
-      } catch {
-        // ignore
-      }
-      setLocation({ lat: -6.7924, lng: 39.2083 });
+      // Honest default view (never saved as user's real location, and no unreliable IP guess)
+      setGpsPromptNeeded(true);
+      setLocation({ lat: -6.7924, lng: 39.2083 }, { source: 'default', accuracyMeters: null });
+      setAreaLabel('Dar es Salaam');
     };
 
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          void resolveLabelForCoords(position.coords.latitude, position.coords.longitude);
-        },
-        () => {
-          void applySavedOrIpFallback();
-        },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-      );
-    } else {
-      void applySavedOrIpFallback();
-    }
+    const cancel = acquireSmartPosition({
+      onFix: (pos) => {
+        void resolveLabelForCoords(pos.lat, pos.lng, 'gps', pos.accuracyMeters);
+      },
+      onError: () => {
+        applySavedOrPromptDefault();
+      },
+    });
+
+    return () => {
+      cancel();
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, setLocation]);
 
@@ -368,7 +382,7 @@ export default function SearchPage() {
   const handleSelectCity = (cityName: string) => {
     const city = getCityByName(cityName);
     if (!city) return;
-    saveAndApplyLocation(city.lat, city.lng, city.name);
+    saveAndApplyLocation(city.lat, city.lng, city.name, 'city', null);
   };
 
   const handleFindExactArea = async () => {
@@ -380,7 +394,7 @@ export default function SearchPage() {
     const lower = q.toLowerCase();
     const quick = QUICK_TANZANIA_SPOTS.find((s) => s.keys.some((k) => lower.includes(k)));
     if (quick) {
-      saveAndApplyLocation(quick.lat, quick.lng, quick.label);
+      saveAndApplyLocation(quick.lat, quick.lng, quick.label, 'manual', null);
       setAreaInput('');
       toast.success(`Location pinned to ${quick.label}`);
       return;
@@ -391,12 +405,11 @@ export default function SearchPage() {
       try {
         const res = await apiService.geocodeLocation(q);
         const d = res.data as { lat: number; lng: number; city?: string; displayName?: string };
-        saveAndApplyLocation(d.lat, d.lng, d.city ?? q);
+        saveAndApplyLocation(d.lat, d.lng, d.city ?? q, 'manual', null);
         setAreaInput('');
         toast.success(`Location pinned to ${d.city ?? q}`);
         return;
       } catch {
-        // fallback direct Nominatim in browser if backend unreachable
         const nom = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tz&q=${encodeURIComponent(
             `${q}, Tanzania`
@@ -405,7 +418,7 @@ export default function SearchPage() {
         if (nom.ok) {
           const arr = (await nom.json()) as Array<{ lat: string; lon: string; display_name: string }>;
           if (arr[0]) {
-            saveAndApplyLocation(parseFloat(arr[0].lat), parseFloat(arr[0].lon), q);
+            saveAndApplyLocation(parseFloat(arr[0].lat), parseFloat(arr[0].lon), q, 'manual', null);
             setAreaInput('');
             toast.success(`Location pinned to ${q}`);
             return;
@@ -423,23 +436,41 @@ export default function SearchPage() {
       toast.error('GPS is not supported on this device. Enter your street/area or pin on map.');
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        void resolveLabelForCoords(position.coords.latitude, position.coords.longitude);
-        toast.success('Updated to your current GPS location!');
+    activeGpsCancelRef.current?.();
+    setGpsDetecting(true);
+    let notified = false;
+
+    activeGpsCancelRef.current = acquireSmartPosition({
+      onFix: (pos) => {
+        void resolveLabelForCoords(pos.lat, pos.lng, 'gps', pos.accuracyMeters);
+        if (pos.isFinal || !notified) {
+          if (pos.isFinal) {
+            setGpsDetecting(false);
+            if (pos.accuracyMeters > 1000) {
+              toast(
+                `Approximate GPS (±${(pos.accuracyMeters / 1000).toFixed(1)} km) — type your street or pin map for exact spot.`
+              );
+            } else {
+              toast.success('Updated to your exact GPS location!');
+            }
+          }
+          notified = true;
+        }
       },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
+      onError: (err) => {
+        setGpsDetecting(false);
+        const code = 'code' in err ? err.code : 0;
+        if (code === 1) {
+          setGpsPromptNeeded(true);
           toast.error(
-            'Browser Location is blocked! Click the tune/lock icon left of the URL bar → Location → Allow, or enter your area (e.g. Sekei, Arusha).',
+            'Browser Location is blocked! Click the lock/tune icon left of the URL bar → Location → Allow, or enter your area (e.g. Sekei, Arusha).',
             { duration: 6000 }
           );
         } else {
           toast.error('Could not get GPS signal — try typing your area (e.g. Sekei, Arusha) or pinning the map.');
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    });
   };
 
   const { data, isLoading, error, refetch } = useQuery({
@@ -455,67 +486,49 @@ export default function SearchPage() {
       searchQuery,
     ],
     enabled: Boolean(location),
+    retry: 2,
+    retryDelay: 2500,
     queryFn: async () => {
-      try {
-        const params: Record<string, unknown> = {
-          limit: 50,
-          sortBy: sortBy ?? 'newest',
-        };
-        if (category) params.category = category;
-        if (minPrice) params.minPrice = minPrice;
-        if (maxPrice) params.maxPrice = maxPrice;
-        if (searchQuery.trim()) params.q = searchQuery.trim();
-        if (location) {
-          params.lat = location.lat;
-          params.lng = location.lng;
+      const params: Record<string, unknown> = {
+        limit: 50,
+        sortBy: sortBy ?? 'newest',
+      };
+      if (category) params.category = category;
+      if (minPrice) params.minPrice = minPrice;
+      if (maxPrice) params.maxPrice = maxPrice;
+      if (searchQuery.trim()) params.q = searchQuery.trim();
+      if (location) {
+        params.lat = location.lat;
+        params.lng = location.lng;
+        if (radius < 500000) {
+          params.radiusKm = Math.max(1, Math.round(radius / 1000));
         }
-
-        const res = await apiService.searchListings(params);
-        const payload = res.data as { listings?: BackendListing[] } | undefined;
-        const apiList = payload?.listings ?? [];
-
-        if (apiList.length > 0) {
-          return { listings: apiList.map(adaptListing) };
-        }
-        throw new Error('empty');
-      } catch {
-        const { mockListings } = await import('@/data/mockListings');
-        let list = [...mockListings].map((item) => ({
-          ...item,
-          distanceMeters:
-            location && item.latitude != null && item.longitude != null
-              ? calcDistanceMeters(location.lat, location.lng, item.latitude, item.longitude)
-              : item.distanceMeters,
-        }));
-        if (category) list = list.filter((l) => l.category === category);
-        list = list.filter(
-          (l) => l.priceTzs >= minPrice && l.priceTzs <= maxPrice
-        );
-        if (searchQuery.trim()) {
-          const q = searchQuery.trim().toLowerCase();
-          list = list.filter(
-            (l) =>
-              l.title.toLowerCase().includes(q) ||
-              l.city?.toLowerCase().includes(q) ||
-              l.region.toLowerCase().includes(q)
-          );
-        }
-        if (sortBy === 'price_asc')
-          list.sort((a, b) => a.priceTzs - b.priceTzs);
-        else if (sortBy === 'price_desc')
-          list.sort((a, b) => b.priceTzs - a.priceTzs);
-        else if (sortBy === 'rating')
-          list.sort((a, b) => (b.averageRating ?? 0) - (a.averageRating ?? 0));
-        else if (sortBy === 'distance')
-          list.sort(
-            (a, b) => (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0)
-          );
-        return { listings: list };
       }
+
+      const res = await apiService.searchListings(params);
+      const payload = res.data as
+        | {
+            listings?: BackendListing[];
+            withinRadius?: boolean;
+            radiusKm?: number | null;
+            nearestDistanceKm?: number | null;
+          }
+        | undefined;
+      const apiList = payload?.listings ?? [];
+
+      return {
+        listings: apiList.map(adaptListing),
+        withinRadius: payload?.withinRadius ?? true,
+        radiusKm: payload?.radiusKm ?? null,
+        nearestDistanceKm: payload?.nearestDistanceKm ?? null,
+      };
     },
   });
 
   const listings: Listing[] = data?.listings ?? [];
+  const withinRadius = data?.withinRadius ?? true;
+  const activeRadiusKm = data?.radiusKm ?? null;
+  const nearestDistanceKm = data?.nearestDistanceKm ?? null;
 
   const categories = [
     { value: null, label: 'All', icon: '🏠' },
@@ -625,10 +638,11 @@ export default function SearchPage() {
                   <button
                     type="button"
                     onClick={handleUseMyGps}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-medium transition"
+                    disabled={gpsDetecting}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-medium transition disabled:opacity-60"
                   >
-                    <LocateFixed className="w-3.5 h-3.5" />
-                    Use GPS
+                    <LocateFixed className={`w-3.5 h-3.5 ${gpsDetecting ? 'animate-spin' : ''}`} />
+                    {gpsDetecting ? 'Locating...' : 'Use GPS'}
                   </button>
                 </div>
               </div>
@@ -656,6 +670,18 @@ export default function SearchPage() {
                   {findingArea ? '...' : 'Set Area'}
                 </button>
               </div>
+
+              {(gpsPromptNeeded ||
+                (locationSource === 'gps' && accuracyMeters !== null && accuracyMeters > 1000)) && (
+                <div className="flex items-start gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
+                  <span>
+                    {gpsPromptNeeded
+                      ? 'Location access is off. Pick your city, type your street, or tap Pin to see nearby stays.'
+                      : `Approximate location (±${(accuracyMeters! / 1000).toFixed(1)} km). Type your street or tap Pin for exact nearby lodges.`}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
@@ -696,6 +722,33 @@ export default function SearchPage() {
               onChange={(e) => setMaxPrice(Number(e.target.value))}
               className="w-full h-2 bg-white/40 dark:bg-gray-700/40 rounded-full appearance-none cursor-pointer accent-indigo-500"
             />
+            <div className="flex items-center justify-between gap-1 mt-2.5">
+              <span className="text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                Radius:
+              </span>
+              <div className="flex items-center gap-1 flex-wrap justify-end">
+                {[
+                  { label: '2 km', meters: 2000 },
+                  { label: '5 km', meters: 5000 },
+                  { label: '10 km', meters: 10000 },
+                  { label: '25 km', meters: 25000 },
+                  { label: 'All TZ', meters: 500000 },
+                ].map((opt) => (
+                  <button
+                    key={opt.meters}
+                    type="button"
+                    onClick={() => setRadius(opt.meters)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition ${
+                      radius === opt.meters
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white/60 dark:bg-gray-800/60 text-gray-700 dark:text-gray-300 hover:bg-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="px-5 py-3 bg-white/40 dark:bg-gray-900/40 backdrop-blur-xl border-b border-white/20 dark:border-white/10">
@@ -744,6 +797,20 @@ export default function SearchPage() {
               </GlassCard>
             ) : (
               <div className="space-y-4">
+                {!withinRadius && activeRadiusKm && nearestDistanceKm !== null && (
+                  <div className="rounded-2xl bg-indigo-500/10 border border-indigo-500/25 px-3.5 py-2.5 text-xs text-indigo-800 dark:text-indigo-200 flex items-center justify-between gap-2">
+                    <span>
+                      No registered properties within {activeRadiusKm} km — showing closest ({nearestDistanceKm} km away).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRadius(500000)}
+                      className="shrink-0 font-bold underline hover:opacity-80"
+                    >
+                      All TZ
+                    </button>
+                  </div>
+                )}
                 {listings.map((listing, index) => (
                   <motion.div
                     key={listing.id}
@@ -774,7 +841,7 @@ export default function SearchPage() {
             pinLocationMode={pinLocationMode}
             onPinUserLocation={(lat, lng) => {
               setPinLocationMode(false);
-              void resolveLabelForCoords(lat, lng);
+              void resolveLabelForCoords(lat, lng, 'pin', null);
               toast.success('Location updated on map!');
             }}
           />

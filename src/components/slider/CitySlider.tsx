@@ -5,10 +5,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
 import { TANZANIA_CITIES, findNearestCity, getCityByName } from '@/utils/cities';
-import { mockListings } from '@/data/mockListings';
 import { apiService } from '@/lib/api';
 import { adaptListing, type BackendListing } from '@/lib/listingAdapter';
 import { useSearchStore } from '@/store/searchStore';
+import { acquireSmartPosition } from '@/hooks/useSmartLocation';
 import { Listing } from '@/types/listing';
 import CitySlide from './CitySlide';
 
@@ -19,9 +19,9 @@ export default function CitySlider() {
   const [isPaused, setIsPaused] = useState(false);
   const [userCity, setUserCity] = useState<string | null>(null);
   const [cityMenuOpen, setCityMenuOpen] = useState(false);
-  const [allListings, setAllListings] = useState<Listing[]>(mockListings);
+  const [allListings, setAllListings] = useState<Listing[]>([]);
 
-  // Load real listings from backend API (keep mock fallback if offline)
+  // Load real listings from backend API (no fake demo fallback)
   useEffect(() => {
     let cancelled = false;
     apiService
@@ -29,12 +29,12 @@ export default function CitySlider() {
       .then((res) => {
         if (cancelled) return;
         const payload = res.data as { listings?: BackendListing[] };
-        if (payload.listings && payload.listings.length > 0) {
+        if (payload.listings) {
           setAllListings(payload.listings.map(adaptListing));
         }
       })
       .catch(() => {
-        // Keep mock fallback if API is unreachable
+        if (!cancelled) setAllListings([]);
       });
     return () => {
       cancelled = true;
@@ -65,26 +65,22 @@ export default function CitySlider() {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const nearest = findNearestCity(
-          position.coords.latitude,
-          position.coords.longitude
-        );
+    const cancel = acquireSmartPosition({
+      onFix: (pos) => {
+        const nearest = findNearestCity(pos.lat, pos.lng);
         setUserCity(nearest.name);
-
         const index = TANZANIA_CITIES.findIndex((c) => c.name === nearest.name);
-        if (index >= 0) {
-          setActiveIndex(index);
-        }
+        if (index >= 0) setActiveIndex(index);
       },
-      () => {
+      onError: () => {
         setUserCity('Dar es Salaam');
         const index = TANZANIA_CITIES.findIndex((c) => c.name === 'Dar es Salaam');
         if (index >= 0) setActiveIndex(index);
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    });
+    return () => {
+      cancel();
+    };
   }, [setSearchLocation]);
 
   const handleCitySelect = (cityName: string) => {
