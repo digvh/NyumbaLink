@@ -372,6 +372,7 @@ export const apiService = {
     userLng?: number;
     cityHint?: string;
     aiProvider?: string;
+    preferredLanguage?: 'en' | 'sw';
   }) => api.post('/agent/chat', data),
   agentConfirm: (data: {
     type: 'CONFIRM_BOOKING' | 'CONFIRM_RIDE';

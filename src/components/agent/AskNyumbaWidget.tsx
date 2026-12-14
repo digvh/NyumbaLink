@@ -20,6 +20,10 @@ import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { useSearchStore } from '@/store/searchStore';
+import { useLangStore } from '@/store/langStore';
+import { acquireSmartPosition } from '@/hooks/useSmartLocation';
+import { findNearestCity } from '@/utils/cities';
 import { connectSocket } from '@/lib/socket';
 
 interface ChatMessage {
@@ -112,14 +116,17 @@ export default function AskNyumbaWidget() {
       .catch(() => undefined);
   }, [open]);
 
-  // Grab user GPS quietly if permitted
+  const searchLocation = useSearchStore((s) => s.location);
+  const lang = useLangStore((s) => s.lang);
+
+  // Grab user GPS quietly via two-step smart location (only if no search location pinned yet)
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setUserGps({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => {},
-      { enableHighAccuracy: true, timeout: 6000 }
-    );
+    const cancel = acquireSmartPosition({
+      onFix: (pos) => setUserGps({ lat: pos.lat, lng: pos.lng }),
+    });
+    return () => {
+      cancel();
+    };
   }, []);
 
   // Load current active ride if logged in
@@ -214,18 +221,42 @@ export default function AskNyumbaWidget() {
     setLoading(true);
 
     try {
+      let effectiveLat = searchLocation?.lat ?? userGps?.lat;
+      let effectiveLng = searchLocation?.lng ?? userGps?.lng;
+      let savedLabel: string | undefined;
+
+      if (typeof window !== 'undefined' && (effectiveLat == null || effectiveLng == null)) {
+        const exactRaw = localStorage.getItem('nyumbalink_exact_location');
+        if (exactRaw) {
+          try {
+            const parsed = JSON.parse(exactRaw) as { lat?: number; lng?: number; label?: string };
+            if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+              effectiveLat = parsed.lat;
+              effectiveLng = parsed.lng;
+              savedLabel = parsed.label;
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+
       const cityHint =
-        typeof window !== 'undefined'
+        savedLabel ||
+        (effectiveLat != null && effectiveLng != null
+          ? findNearestCity(effectiveLat, effectiveLng).name
+          : typeof window !== 'undefined'
           ? localStorage.getItem('nyumbalink_preferred_city') || 'Arusha'
-          : 'Arusha';
+          : 'Arusha');
 
       const res = await apiService.agentChat({
         conversationId,
         message: text,
-        userLat: userGps?.lat,
-        userLng: userGps?.lng,
+        userLat: effectiveLat,
+        userLng: effectiveLng,
         cityHint,
         aiProvider: selectedAi,
+        preferredLanguage: lang,
       });
 
       const d = res.data;
