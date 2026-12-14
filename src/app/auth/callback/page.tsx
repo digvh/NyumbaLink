@@ -16,6 +16,7 @@ function CallbackHandler() {
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
+    const code = searchParams.get('code');
     const accessToken = searchParams.get('accessToken');
     const refreshToken = searchParams.get('refreshToken');
     const errParam = searchParams.get('error');
@@ -31,6 +32,38 @@ function CallbackHandler() {
       return;
     }
 
+    const completeLogin = (token: string, refresh?: string) => {
+      setTokens(token, refresh);
+      apiService
+        .getCurrentUser()
+        .then((res) => {
+          const payload = res.data as { user: Record<string, unknown> };
+          setUser(normalizeUser(payload.user));
+          router.replace('/dashboard');
+        })
+        .catch(() => {
+          setStatus('error');
+          setErrorMessage('Could not load your profile. Please try again.');
+          setTimeout(() => router.replace('/login?error=profile_fetch'), 2500);
+        });
+    };
+
+    if (code) {
+      apiService
+        .exchangeGoogleCode(code)
+        .then((res) => {
+          const d = res.data as { accessToken?: string; refreshToken?: string };
+          if (!d?.accessToken) throw new Error('Missing token');
+          completeLogin(d.accessToken, d.refreshToken);
+        })
+        .catch(() => {
+          setStatus('error');
+          setErrorMessage('Google login code expired. Please sign in again.');
+          setTimeout(() => router.replace('/login?error=code_expired'), 2500);
+        });
+      return;
+    }
+
     if (!accessToken) {
       setStatus('error');
       setErrorMessage('No token received from the server.');
@@ -38,22 +71,7 @@ function CallbackHandler() {
       return;
     }
 
-    // 1. Store tokens so the axios interceptor picks them up
-    setTokens(accessToken, refreshToken ?? undefined);
-
-    // 2. Fetch user profile
-    apiService
-      .getCurrentUser()
-      .then((res) => {
-        const payload = res.data as { user: Record<string, unknown> };
-        setUser(normalizeUser(payload.user));
-        router.replace('/dashboard');
-      })
-      .catch(() => {
-        setStatus('error');
-        setErrorMessage('Could not load your profile. Please try again.');
-        setTimeout(() => router.replace('/login?error=profile_fetch'), 2500);
-      });
+    completeLogin(accessToken, refreshToken ?? undefined);
   }, [router, searchParams, setTokens, setUser]);
 
   return (

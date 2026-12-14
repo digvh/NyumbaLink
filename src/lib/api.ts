@@ -58,6 +58,7 @@ export const apiService = {
   resendOtp: (data: { phone: string }) => api.post('/auth/resend-otp', data),
 
   // ---------- Auth — password ----------
+  exchangeGoogleCode: (code: string) => api.post('/auth/google/exchange', { code }),
   registerPassword: (data: {
     name: string;
     phone: string;
