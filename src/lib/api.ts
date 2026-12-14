@@ -127,6 +127,7 @@ export const apiService = {
     api.get('/search/nearby', { params }),
   getRegions: () => api.get('/search/regions'),
   getCategories: () => api.get('/search/categories'),
+  getPlatformStats: () => api.get('/search/stats'),
 
   // ---------- Availability ----------
   getAvailability: (listingId: string, from: string, to: string) =>
@@ -304,6 +305,8 @@ export const apiService = {
 
   // ---------- NyumbaRide (Rider & Driver) ----------
   getVehicleTypes: () => api.get('/rides/vehicle-types'),
+  getDriverAvailability: (city = 'Arusha') =>
+    api.get('/rides/availability', { params: { city } }),
   estimateRide: (data: {
     pickupLat: number;
     pickupLng: number;

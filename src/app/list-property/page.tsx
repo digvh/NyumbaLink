@@ -109,6 +109,19 @@ const AMENITIES = [
   'TV',
   'Washing Machine',
   'Game Drives',
+  'LUKU Independent',
+  'LUKU Shared',
+  '24/7 Water',
+  'Borehole Tank',
+  'Fenced Compound',
+  'Zero Viewing Fee',
+  'Hati Miliki (Title Deed)',
+  'Offer Letter',
+  'Sale Agreement',
+  'Surveyed Plot',
+  'Road Access',
+  'Electricity Nearby',
+  'Water Nearby',
 ];
 
 const ROOM_LIKE_CATEGORIES: ListingCategory[] = [

@@ -33,19 +33,26 @@ import type { Listing } from '@/types/listing';
 export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
-  const [stats, setStats] = useState({ properties: 0, users: 0, cities: 0 });
+  const [stats, setStats] = useState({ properties: 0, verifiedOwners: 0, cities: 0 });
 
-  // Animated counters
+  // Load real live platform counts from backend API
   useEffect(() => {
-    const interval = setInterval(() => {
-      setStats((prev: { properties: number; users: number; cities: number }) => ({
-        properties: prev.properties < 5000 ? prev.properties + 50 : 5000,
-        users: prev.users < 10000 ? prev.users + 100 : 10000,
-        cities: prev.cities < 50 ? prev.cities + 1 : 50,
-      }));
-    }, 50);
-
-    return () => clearInterval(interval);
+    let cancelled = false;
+    apiService
+      .getPlatformStats()
+      .then((res) => {
+        if (cancelled) return;
+        const d = res.data as { properties?: number; verifiedOwners?: number; cities?: number };
+        setStats({
+          properties: d.properties ?? 0,
+          verifiedOwners: d.verifiedOwners ?? 0,
+          cities: d.cities ?? 0,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const categories = [
@@ -156,17 +163,30 @@ export default function HomePage() {
               </div>
             </motion.div>
 
+            {/* Trust Strip */}
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-5 text-xs font-medium text-gray-600 dark:text-gray-300">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                <Shield className="w-3.5 h-3.5" /> 0% Dalali Fee
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Verified Owners
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+                <Zap className="w-3.5 h-3.5" /> Direct WhatsApp &amp; Secure Checkout
+              </span>
+            </div>
+
             {/* Quick Stats */}
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.6 }}
-              className="grid grid-cols-3 gap-4 mt-12 max-w-2xl mx-auto"
+              className="grid grid-cols-3 gap-4 mt-8 max-w-2xl mx-auto"
             >
               {[
-                { label: 'Properties', value: stats.properties.toLocaleString() + '+', icon: Home },
-                { label: 'Happy Users', value: stats.users.toLocaleString() + '+', icon: Users },
-                { label: 'Cities', value: stats.cities + '+', icon: MapPin },
+                { label: 'Active Listings', value: stats.properties > 0 ? stats.properties.toLocaleString() : '—', icon: Home },
+                { label: 'Verified Owners', value: stats.verifiedOwners > 0 ? stats.verifiedOwners.toLocaleString() : '—', icon: Users },
+                { label: 'Active Cities', value: stats.cities > 0 ? stats.cities.toLocaleString() : '—', icon: MapPin },
               ].map((stat, i) => (
                 <GlassCard key={i} padding="sm" className="text-center">
                   <stat.icon className="w-5 h-5 text-indigo-500 mx-auto mb-2" />

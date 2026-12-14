@@ -52,6 +52,7 @@ interface ReviewItem {
   rating: number;
   comment: string | null;
   ownerReply: string | null;
+  isVerifiedStay?: boolean;
   createdAt: string;
   user: { id: string; name: string | null; avatarUrl: string | null };
 }
@@ -407,6 +408,11 @@ export default function ListingDetailPage() {
                         <span className="text-yellow-500 text-xs">
                           {'★'.repeat(r.rating)}
                         </span>
+                        {r.isVerifiedStay && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                            <ShieldCheck className="w-3 h-3" /> Verified Stay
+                          </span>
+                        )}
                       </div>
                       {r.comment && (
                         <p className="text-sm text-gray-700 dark:text-gray-300">
@@ -526,11 +532,16 @@ export default function ListingDetailPage() {
                 </div>
               </GlassCard>
 
-              <GlassCard padding="md">
-                <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-2">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  All listings on NyumbaLink are reviewed by our team. Payments
-                  and bookings are protected.
+              <GlassCard padding="md" className="space-y-2">
+                <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  NyumbaLink Buyer &amp; Guest Protection
+                </p>
+                <p className="text-xs text-gray-600 dark:text-gray-400">
+                  • <strong>0% Dalali / Viewing Fee</strong> — deal directly with verified owners.
+                </p>
+                <p className="text-xs text-gray-600 dark:text-gray-400">
+                  • <strong>Safe Payment Rule</strong> — inspect the property first or pay through NyumbaLink&apos;s verified checkout. Never send mobile money to unverified personal numbers.
                 </p>
               </GlassCard>
             </div>

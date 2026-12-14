@@ -26,6 +26,7 @@ import toast from 'react-hot-toast';
 import { apiService } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { acquireSmartPosition } from '@/hooks/useSmartLocation';
 import { connectSocket } from '@/lib/socket';
 import Loading from '@/components/ui/Loading';
 
@@ -360,19 +361,38 @@ function RidesContent() {
     };
   }, [token, activeRide?.id, addNotification]);
 
+  const [driverAvailability, setDriverAvailability] = useState<{
+    onlineDriversCount: number;
+    approvedDriversCount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    apiService
+      .getDriverAvailability('Arusha')
+      .then((res) => {
+        const d = res.data as { onlineDriversCount?: number; approvedDriversCount?: number };
+        setDriverAvailability({
+          onlineDriversCount: d.onlineDriversCount ?? 0,
+          approvedDriversCount: d.approvedDriversCount ?? 0,
+        });
+      })
+      .catch(() => undefined);
+  }, []);
+
   const handleUseMyGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       toast.error('Geolocation is not supported');
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        void applyCoordsFromMap('pickup', pos.coords.latitude, pos.coords.longitude);
-        toast.success('Pickup set to your GPS location');
+    acquireSmartPosition({
+      onFix: (pos) => {
+        void applyCoordsFromMap('pickup', pos.lat, pos.lng);
+        if (pos.isFinal) {
+          toast.success('Pickup set to your GPS location');
+        }
       },
-      () => toast.error('Location access denied — type your street or tap the map'),
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+      onError: () => toast.error('Location access denied — type your street or tap the map'),
+    });
   };
 
   const handleRequestRide = async () => {
@@ -477,6 +497,19 @@ function RidesContent() {
             <p className="text-xs text-gray-500">
               Pilot City: <span className="font-semibold text-emerald-600">Arusha</span> • Tap map or pick spots
             </p>
+            {driverAvailability && (
+              <p className="text-[11px] mt-1">
+                {driverAvailability.onlineDriversCount > 0 ? (
+                  <span className="text-emerald-600 font-semibold">
+                    ● {driverAvailability.onlineDriversCount} verified driver(s) online in Arusha
+                  </span>
+                ) : (
+                  <span className="text-amber-600 font-medium">
+                    ● Airport &amp; City Pickup mode ({driverAvailability.approvedDriversCount} approved drivers notified on request)
+                  </span>
+                )}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button
