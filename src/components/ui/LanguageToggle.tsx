@@ -4,6 +4,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Languages } from 'lucide-react';
 import { useLangStore, type Lang } from '@/store/langStore';
+import { useAuthStore } from '@/store/authStore';
+import { apiService } from '@/lib/api';
 
 const LOCALES: { code: Lang; label: string; flag: string }[] = [
   { code: 'en', label: 'English', flag: '🇬🇧' },
@@ -45,9 +47,17 @@ export default function LanguageToggle() {
           {LOCALES.map((loc) => (
             <button
               key={loc.code}
+              data-no-translate
               onClick={() => {
                 setLang(loc.code);
                 setIsOpen(false);
+                const auth = useAuthStore.getState();
+                if (auth.isAuthenticated) {
+                  if (auth.user) {
+                    auth.setUser({ ...auth.user, preferredLanguage: loc.code });
+                  }
+                  apiService.updateProfile({ preferredLanguage: loc.code }).catch(() => {});
+                }
               }}
               className={`w-full text-left px-4 py-2 text-sm hover:bg-white/60 dark:hover:bg-white/10 transition flex items-center gap-2 ${
                 lang === loc.code ? 'text-indigo-600 font-medium' : 'text-gray-700 dark:text-gray-300'

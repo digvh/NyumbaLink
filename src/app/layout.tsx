@@ -10,6 +10,7 @@ import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import CookieConsent from '@/components/legal/CookieConsent';
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration';
 import AskNyumbaWidget from '@/components/agent/AskNyumbaWidget';
+import AutoTranslator from '@/components/ui/AutoTranslator';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -37,6 +38,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={inter.className}>
         <Providers>
+          <AutoTranslator />
           <ErrorBoundary>
             <div className="min-h-screen flex flex-col relative">
               <Navbar />
