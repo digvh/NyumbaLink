@@ -166,6 +166,28 @@ export const apiService = {
   }) => api.post('/payments/mpesa/initiate', data),
   simulatePayment: (data: { bookingId: string }) =>
     api.post('/payments/mpesa/simulate', data),
+  sandboxConfirmPayment: (data: { targetType: 'BOOKING' | 'RENT'; targetId: string }) =>
+    api.post('/payments/sandbox/confirm', data),
+  getMyRentLeases: () => api.get('/payments/rent/my-leases'),
+  initiateRentPayment: (data: {
+    agreementId: string;
+    durationValue: number;
+    durationUnit: 'DAYS' | 'MONTHS' | 'YEARS';
+    provider: 'AZAMPAY' | 'PESAPAL' | 'MPESA';
+    phone?: string;
+    method?: string;
+    email?: string;
+  }) => api.post('/payments/rent/initiate', data),
+  ownerPaymentLedger: () => api.get('/payments/owner/ledger'),
+  ownerGetPayoutProfile: () => api.get('/payments/owner/payout-profile'),
+  ownerSavePayoutProfile: (data: {
+    payoutMethod: 'MOBILE_MONEY' | 'BANK';
+    networkOrBank: string;
+    accountName: string;
+    accountNumber: string;
+  }) => api.put('/payments/owner/payout-profile', data),
+  ownerRequestPayout: (data: { amount: number; note?: string }) =>
+    api.post('/payments/owner/payouts', data),
   getPaymentForBooking: (bookingId: string) =>
     api.get(`/payments/${bookingId}`),
   getMyPayments: () => api.get('/payments/my'),

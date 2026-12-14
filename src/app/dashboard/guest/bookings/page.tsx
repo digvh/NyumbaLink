@@ -23,6 +23,7 @@ import { apiService } from '@/lib/api';
 import { formatPrice } from '@/utils/helpers';
 import GlassCard from '@/components/ui/GlassCard';
 import GlassButton from '@/components/ui/GlassButton';
+import MpesaModal from '@/components/payment/MpesaModal';
 
 interface GuestBooking {
   id: string;
@@ -39,6 +40,7 @@ interface GuestBooking {
     title: string;
     city: string;
     region: string;
+    owner?: { name?: string | null };
     photos: Array<{ url: string }>;
   };
   payment?: {
@@ -76,7 +78,7 @@ export default function GuestBookingsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
-  const [payingId, setPayingId] = useState<string | null>(null);
+  const [payingBooking, setPayingBooking] = useState<GuestBooking | null>(null);
 
   useEffect(() => {
     if (!user) router.replace('/login');
@@ -91,21 +93,7 @@ export default function GuestBookingsPage() {
     enabled: Boolean(user),
   });
 
-  const handlePay = async (bookingId: string) => {
-    try {
-      setPayingId(bookingId);
-      await apiService.simulatePayment({ bookingId });
-      toast.success('Payment successful! (Simulated M-Pesa)');
-      await queryClient.invalidateQueries({ queryKey: ['guest-bookings'] });
-    } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message ?? 'Payment failed';
-      toast.error(msg);
-    } finally {
-      setPayingId(null);
-    }
-  };
+  // Payment now uses the secured MpesaModal (AzamPay / Pesapal / Sandbox verification)
 
   const handleCancel = async (bookingId: string) => {
     if (!confirm('Cancel this booking?')) return;
@@ -224,17 +212,10 @@ export default function GuestBookingsPage() {
                             <GlassButton
                               variant="gradient"
                               size="md"
-                              icon={
-                                payingId === b.id ? (
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                ) : (
-                                  <CreditCard className="w-4 h-4" />
-                                )
-                              }
-                              onClick={() => handlePay(b.id)}
-                              disabled={payingId === b.id}
+                              icon={<CreditCard className="w-4 h-4" />}
+                              onClick={() => setPayingBooking(b)}
                             >
-                              Pay Now (Simulated)
+                              Pay Now
                             </GlassButton>
                           )}
                           {(b.status === 'PENDING' || b.status === 'CONFIRMED') && (
@@ -254,6 +235,21 @@ export default function GuestBookingsPage() {
             );
           })}
         </div>
+      )}
+
+      {payingBooking && (
+        <MpesaModal
+          isOpen={Boolean(payingBooking)}
+          onClose={() => setPayingBooking(null)}
+          amount={payingBooking.totalPrice}
+          currency={(payingBooking.currency as 'TZS' | 'USD') || 'TZS'}
+          bookingRef={payingBooking.id}
+          targetType="BOOKING"
+          recipientOwnerName={payingBooking.listing.owner?.name ?? payingBooking.listing.title}
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: ['guest-bookings'] });
+          }}
+        />
       )}
     </div>
   );
