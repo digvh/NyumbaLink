@@ -21,6 +21,7 @@ import {
   Sparkles,
   Car,
   ShieldCheck,
+  BellRing,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 
@@ -45,6 +46,7 @@ const navForRole = (role: string): NavItem[] => {
         { href: '/dashboard/owner', label: 'Overview', icon: Home },
         { href: '/dashboard/owner/listings', label: 'My Listings', icon: Building2 },
         { href: '/dashboard/owner/bookings', label: 'Bookings', icon: Calendar },
+        { href: '/dashboard/owner/rent-reminders', label: 'Rent Reminders', icon: BellRing },
         { href: '/dashboard/owner/messages', label: 'Messages', icon: MessageSquare },
         { href: '/dashboard/owner/agent', label: 'AI Co-Pilot & Marketing', icon: Sparkles },
         { href: '/dashboard/driver', label: 'Driver Portal', icon: Car },

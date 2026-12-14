@@ -260,6 +260,12 @@ export default function SettingsPage() {
     : isOwner
     ? [
         {
+          href: '/dashboard/owner/rent-reminders',
+          label: 'Rent Reminders & Leases',
+          desc: 'Automated rent expiration detection & tenant reminders',
+          icon: Building2,
+        },
+        {
           href: '/dashboard/owner/agent',
           label: 'AI Co-Pilot & Social Marketing',
           desc: 'Auto-reply WhatsApp/SMS/Email & schedule posters',

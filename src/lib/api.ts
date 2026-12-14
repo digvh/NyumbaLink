@@ -432,6 +432,69 @@ export const apiService = {
   }) => api.post('/owner-agent/social-posts', data),
   ownerAgentRunSocialPost: (id: string) => api.post(`/owner-agent/social-posts/${id}/run`),
   ownerAgentDeleteSocialPost: (id: string) => api.delete(`/owner-agent/social-posts/${id}`),
+
+  // ---------- Automated Rent Reminders & Tenant Comms ----------
+  rentReminderDashboard: () => api.get('/rent-reminders/dashboard'),
+  rentReminderGetPrefs: () => api.get('/rent-reminders/preferences'),
+  rentReminderSavePrefs: (data: {
+    mode?: 'AUTO' | 'APPROVAL';
+    channels?: Array<'IN_APP' | 'SMS' | 'WHATSAPP' | 'EMAIL'>;
+    intervalDaysBefore?: number[];
+    tone?: 'FRIENDLY' | 'PROFESSIONAL' | 'FIRM';
+    timezone?: string;
+    defaultLanguage?: 'EN' | 'SW' | 'BILINGUAL';
+    sendHourLocal?: number;
+    customTemplateEn?: string | null;
+    customTemplateSw?: string | null;
+  }) => api.put('/rent-reminders/preferences', data),
+  rentReminderCreateTenantLease: (data: {
+    listingId: string;
+    unitId?: string;
+    unitLabel?: string;
+    fullName: string;
+    phone: string;
+    email?: string;
+    preferredLanguage?: string;
+    preferredChannels?: Array<'IN_APP' | 'SMS' | 'WHATSAPP' | 'EMAIL'>;
+    rentAmount: number;
+    currency?: 'TZS' | 'USD';
+    durationValue: number;
+    durationUnit: 'DAYS' | 'MONTHS' | 'YEARS';
+    startDate: string;
+    timezone?: string;
+    initialPaymentStatus?: 'PENDING' | 'PAID' | 'FAILED';
+    paymentProvider?: string;
+    notes?: string;
+  }) => api.post('/rent-reminders/tenants', data),
+  rentReminderRecordPayment: (data: {
+    agreementId: string;
+    amount: number;
+    durationValue: number;
+    durationUnit: 'DAYS' | 'MONTHS' | 'YEARS';
+    provider?: string;
+    status?: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+    paidAt?: string;
+    notes?: string;
+  }) => api.post('/rent-reminders/payments', data),
+  rentReminderApprove: (id: string, messageBody?: string) =>
+    api.post(`/rent-reminders/reminders/${id}/approve`, messageBody ? { messageBody } : {}),
+  rentReminderEditMessage: (id: string, data: { messageBody: string; subject?: string }) =>
+    api.put(`/rent-reminders/reminders/${id}/message`, data),
+  rentReminderReschedule: (id: string, scheduledFor: string) =>
+    api.put(`/rent-reminders/reminders/${id}/reschedule`, { scheduledFor }),
+  rentReminderRegenerate: (id: string, data: { language?: string; tone?: 'FRIENDLY' | 'PROFESSIONAL' | 'FIRM' }) =>
+    api.post(`/rent-reminders/reminders/${id}/regenerate`, data),
+  rentReminderRetry: (id: string) => api.post(`/rent-reminders/reminders/${id}/retry`),
+  rentReminderSendManual: (data: {
+    agreementId: string;
+    channel: 'IN_APP' | 'SMS' | 'WHATSAPP' | 'EMAIL';
+    language?: string;
+    tone?: 'FRIENDLY' | 'PROFESSIONAL' | 'FIRM';
+    customMessage?: string;
+    scheduledFor?: string;
+  }) => api.post('/rent-reminders/reminders/manual', data),
+  rentReminderHistory: (id: string) => api.get(`/rent-reminders/reminders/${id}/history`),
+  rentReminderDispatchDue: () => api.post('/rent-reminders/dispatch-due'),
 };
 
 export default api;
