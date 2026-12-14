@@ -92,6 +92,7 @@ export const apiService = {
     avatarUrl?: string;
     preferredLanguage?: 'en' | 'sw';
     preferredCurrency?: 'TZS' | 'USD';
+    preferredAiProvider?: 'AUTO' | 'GEMINI' | 'OPENAI' | 'DEEPSEEK' | 'CLAUDE' | 'BUILTIN';
   }) => api.put('/auth/profile', data),
   changePassword: (data: { currentPassword?: string; newPassword: string }) =>
     api.put('/auth/change-password', data),
@@ -362,6 +363,7 @@ export const apiService = {
     api.post('/drivers/payouts', data),
 
   // ---------- Ask Nyumba AI Agent ----------
+  getAiProviders: () => api.get('/agent/providers'),
   agentChat: (data: {
     conversationId?: string;
     message: string;
@@ -369,6 +371,7 @@ export const apiService = {
     userLat?: number;
     userLng?: number;
     cityHint?: string;
+    aiProvider?: string;
   }) => api.post('/agent/chat', data),
   agentConfirm: (data: {
     type: 'CONFIRM_BOOKING' | 'CONFIRM_RIDE';
@@ -415,6 +418,9 @@ export const apiService = {
     data: { status: string; note?: string }
   ) => api.put(`/super-admin/payouts/${id}`, data),
   superAdminAuditLogs: () => api.get('/super-admin/audit-logs'),
+  superAdminAiProviders: () => api.get('/super-admin/ai-providers'),
+  superAdminUpdateAiProvider: (provider: string, data: Record<string, unknown>) =>
+    api.put(`/super-admin/ai-providers/${provider}`, data),
 
   // ---------- Location Geocode / Reverse Geocode ----------
   suggestPlaces: (q: string, city?: string) =>
@@ -432,6 +438,11 @@ export const apiService = {
     languageMode?: string;
     customInstructions?: string | null;
     autoRemindMissingPhotos?: boolean;
+    preferredAiProvider?: string;
+    byokProvider?: string | null;
+    byokApiKey?: string | null;
+    byokModel?: string | null;
+    clearByokKey?: boolean;
   }) => api.put('/owner-agent/config', data),
   ownerAgentReplyInquiry: (data: {
     channel: 'IN_APP' | 'EMAIL' | 'SMS' | 'WHATSAPP';

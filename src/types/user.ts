@@ -10,6 +10,8 @@ export type VerificationStatus =
 
 export type Currency = 'TZS' | 'USD';
 
+export type AiProvider = 'AUTO' | 'GEMINI' | 'OPENAI' | 'DEEPSEEK' | 'CLAUDE' | 'BUILTIN';
+
 export interface User {
   // ---------- Backend-native fields ----------
   id: string;
@@ -22,6 +24,7 @@ export interface User {
   idVerificationStatus: VerificationStatus;
   preferredLanguage?: string;
   preferredCurrency?: Currency;
+  preferredAiProvider?: AiProvider;
 
   // ---------- Backward-compatible aliases ----------
   /** Alias of `name` — kept for existing components. */

@@ -25,6 +25,7 @@ import { connectSocket } from '@/lib/socket';
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  providerUsed?: string;
   listings?: any[];
   rideOptions?: any[];
   rideContext?: {
@@ -81,14 +82,35 @@ export default function AskNyumbaWidget() {
   const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(null);
   const [activeRide, setActiveRide] = useState<any | null>(null);
   const [driverLoc, setDriverLoc] = useState<{ lat: number; lng: number; updatedAt?: string } | null>(null);
+  const [selectedAi, setSelectedAi] = useState<string>(user?.preferredAiProvider ?? 'AUTO');
+  const [aiProviders, setAiProviders] = useState<
+    Array<{ provider: string; displayName: string; available: boolean; isDefault?: boolean }>
+  >([]);
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
       content:
-        'Habari! I am Ask Nyumba (powered by Gemini). Tell me your budget for a room/lodge, or ask me to request any NyumbaRide in Arusha!',
+        'Habari! I am Ask Nyumba. Pick your preferred AI model above and ask about rooms, lodges, or NyumbaRide in Tanzania!',
     },
   ]);
+
+  useEffect(() => {
+    if (user?.preferredAiProvider) {
+      setSelectedAi(user.preferredAiProvider);
+    }
+  }, [user?.preferredAiProvider]);
+
+  useEffect(() => {
+    if (!open) return;
+    apiService
+      .getAiProviders()
+      .then((res) => {
+        const list = (res.data as { providers?: any[] })?.providers ?? [];
+        setAiProviders(list);
+      })
+      .catch(() => undefined);
+  }, [open]);
 
   // Grab user GPS quietly if permitted
   useEffect(() => {
@@ -203,6 +225,7 @@ export default function AskNyumbaWidget() {
         userLat: userGps?.lat,
         userLng: userGps?.lng,
         cityHint,
+        aiProvider: selectedAi,
       });
 
       const d = res.data;
@@ -212,6 +235,7 @@ export default function AskNyumbaWidget() {
         {
           role: 'assistant',
           content: d.reply,
+          providerUsed: d.providerUsed,
           listings: d.listings ?? [],
           rideOptions: d.rideOptions ?? [],
           rideContext: d.rideContext ?? null,
@@ -298,17 +322,41 @@ export default function AskNyumbaWidget() {
 
       {open && (
         <div className="fixed bottom-4 right-4 z-[1100] w-[calc(100vw-2rem)] sm:w-[420px] h-[600px] max-h-[86vh] rounded-3xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-white/10 shadow-2xl flex flex-col overflow-hidden">
-          <div className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5" />
-              <div>
-                <p className="font-bold text-sm">Ask Nyumba AI</p>
-                <p className="text-[11px] opacity-85">Rooms, Lodges & Live NyumbaRide</p>
+          <div className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-bold text-sm truncate">Ask Nyumba AI</p>
+                <p className="text-[11px] opacity-85 truncate">Rooms, Lodges &amp; Live NyumbaRide</p>
               </div>
             </div>
-            <button onClick={() => setOpen(false)} className="p-1 hover:bg-white/20 rounded-lg">
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <select
+                value={selectedAi}
+                onChange={(e) => setSelectedAi(e.target.value)}
+                aria-label="Choose AI model"
+                className="rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold px-2 py-1 border border-white/25 outline-none [&>option]:text-gray-900"
+              >
+                <option value="AUTO">AI: Auto</option>
+                {(aiProviders.length > 0
+                  ? aiProviders
+                  : [
+                      { provider: 'GEMINI', displayName: 'Google Gemini', available: true },
+                      { provider: 'OPENAI', displayName: 'ChatGPT (OpenAI)', available: false },
+                      { provider: 'DEEPSEEK', displayName: 'DeepSeek AI', available: false },
+                      { provider: 'CLAUDE', displayName: 'Anthropic Claude', available: false },
+                      { provider: 'BUILTIN', displayName: 'NyumbaLink Smart AI', available: true },
+                    ]
+                ).map((p) => (
+                  <option key={p.provider} value={p.provider}>
+                    {p.displayName}{!p.available && p.provider !== 'BUILTIN' ? ' (Key needed)' : ''}
+                  </option>
+                ))}
+              </select>
+              <button onClick={() => setOpen(false)} className="p-1 hover:bg-white/20 rounded-lg">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
           {/* Live Active Ride Banner inside Chat */}
@@ -361,6 +409,11 @@ export default function AskNyumbaWidget() {
                   }`}
                 >
                   {m.content}
+                  {m.role === 'assistant' && m.providerUsed && (
+                    <p className="text-[9px] opacity-60 mt-1 text-right">
+                      via {m.providerUsed === 'BUILTIN' ? 'NyumbaLink Smart AI' : m.providerUsed}
+                    </p>
+                  )}
                 </div>
 
                 {/* Accurate Listing Cards */}

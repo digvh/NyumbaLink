@@ -64,6 +64,7 @@ export default function SettingsPage() {
   const [avatarUrl, setAvatarUrl] = useState('');
   const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'sw'>('en');
   const [preferredCurrency, setPreferredCurrency] = useState<'TZS' | 'USD'>('TZS');
+  const [preferredAiProvider, setPreferredAiProvider] = useState<'AUTO' | 'GEMINI' | 'OPENAI' | 'DEEPSEEK' | 'CLAUDE' | 'BUILTIN'>('AUTO');
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Linked login methods
@@ -92,6 +93,7 @@ export default function SettingsPage() {
     setAvatarUrl(user.avatarUrl ?? '');
     setPreferredLanguage((user.preferredLanguage === 'sw' ? 'sw' : lang) as 'en' | 'sw');
     setPreferredCurrency((user.preferredCurrency === 'USD' ? 'USD' : currency) as 'TZS' | 'USD');
+    setPreferredAiProvider(user.preferredAiProvider ?? 'AUTO');
 
     apiService
       .linkedMethods()
@@ -122,6 +124,7 @@ export default function SettingsPage() {
         avatarUrl: avatarUrl.trim(),
         preferredLanguage,
         preferredCurrency,
+        preferredAiProvider,
       });
       const updatedRaw = (res.data as { user: Record<string, unknown> }).user;
       setUser(normalizeUser(updatedRaw));
@@ -142,10 +145,12 @@ export default function SettingsPage() {
 
   const handleSavePreferencesOnly = async (
     nextLang: 'en' | 'sw',
-    nextCurr: 'TZS' | 'USD'
+    nextCurr: 'TZS' | 'USD',
+    nextAi: 'AUTO' | 'GEMINI' | 'OPENAI' | 'DEEPSEEK' | 'CLAUDE' | 'BUILTIN' = preferredAiProvider
   ) => {
     setPreferredLanguage(nextLang);
     setPreferredCurrency(nextCurr);
+    setPreferredAiProvider(nextAi);
     setLang(nextLang);
     if (nextCurr !== currency) {
       toggleCurrency();
@@ -154,6 +159,7 @@ export default function SettingsPage() {
       const res = await apiService.updateProfile({
         preferredLanguage: nextLang,
         preferredCurrency: nextCurr,
+        preferredAiProvider: nextAi,
       });
       const updatedRaw = (res.data as { user: Record<string, unknown> }).user;
       setUser(normalizeUser(updatedRaw));
@@ -647,6 +653,30 @@ export default function SettingsPage() {
               })}
             </div>
           </div>
+        </div>
+
+        <div className="mt-5 pt-4 border-t border-white/20 dark:border-white/10">
+          <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 flex items-center gap-1.5 mb-2">
+            <Sparkles className="w-4 h-4 text-purple-500" /> Preferred AI Assistant Model
+          </p>
+          <select
+            value={preferredAiProvider}
+            onChange={(e) =>
+              void handleSavePreferencesOnly(
+                preferredLanguage,
+                preferredCurrency,
+                e.target.value as 'AUTO' | 'GEMINI' | 'OPENAI' | 'DEEPSEEK' | 'CLAUDE' | 'BUILTIN'
+              )
+            }
+            className="w-full sm:w-80 px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="AUTO">Auto (Best Available Platform AI)</option>
+            <option value="GEMINI">Google Gemini</option>
+            <option value="OPENAI">ChatGPT (OpenAI)</option>
+            <option value="DEEPSEEK">DeepSeek AI</option>
+            <option value="CLAUDE">Anthropic Claude</option>
+            <option value="BUILTIN">NyumbaLink Built-in Smart AI</option>
+          </select>
         </div>
       </GlassCard>
 

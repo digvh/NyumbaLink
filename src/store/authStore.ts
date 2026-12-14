@@ -35,6 +35,7 @@ export function normalizeUser(u: Partial<User> & Record<string, unknown>): User 
       (u.idVerificationStatus as User['idVerificationStatus']) ?? 'UNVERIFIED',
     preferredLanguage: u.preferredLanguage as string | undefined,
     preferredCurrency: u.preferredCurrency as User['preferredCurrency'],
+    preferredAiProvider: (u.preferredAiProvider as User['preferredAiProvider']) ?? 'AUTO',
 
     // Aliases
     fullName: name ?? '',

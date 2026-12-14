@@ -38,6 +38,11 @@ interface AgentConfig {
   languageMode: string;
   customInstructions: string | null;
   autoRemindMissingPhotos: boolean;
+  preferredAiProvider?: string;
+  byokProvider?: string | null;
+  byokModel?: string | null;
+  hasByokKey?: boolean;
+  byokKeyMasked?: string | null;
 }
 
 interface PhotoAuditIssue {
@@ -112,7 +117,11 @@ export default function OwnerAiCopilotPage() {
     languageMode: 'BILINGUAL',
     customInstructions: '',
     autoRemindMissingPhotos: true,
+    preferredAiProvider: 'AUTO',
+    byokProvider: null,
+    byokModel: '',
   });
+  const [byokApiKeyInput, setByokApiKeyInput] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
 
   // Inquiry responder state
@@ -327,11 +336,31 @@ export default function OwnerAiCopilotPage() {
   }, [tab, selectedListing, drawPoster]);
 
   // Actions
-  const saveConfig = async () => {
+  const saveConfig = async (clearKey = false) => {
     try {
       setSavingConfig(true);
-      await apiService.ownerAgentSaveConfig(config);
-      toast.success('AI Auto-Reply settings saved');
+      const res = await apiService.ownerAgentSaveConfig({
+        autoReplyEnabled: config.autoReplyEnabled,
+        channels: config.channels,
+        languageMode: config.languageMode,
+        customInstructions: config.customInstructions,
+        autoRemindMissingPhotos: config.autoRemindMissingPhotos,
+        preferredAiProvider: config.preferredAiProvider ?? 'AUTO',
+        byokProvider: clearKey ? null : config.byokProvider ?? null,
+        byokModel: clearKey ? null : config.byokModel || null,
+        ...(byokApiKeyInput.trim().length >= 8 ? { byokApiKey: byokApiKeyInput.trim() } : {}),
+        ...(clearKey ? { clearByokKey: true } : {}),
+      });
+      const updated = (res.data as { config: AgentConfig })?.config;
+      if (updated) {
+        setConfig((prev) => ({
+          ...prev,
+          ...updated,
+          customInstructions: updated.customInstructions ?? '',
+        }));
+      }
+      setByokApiKeyInput('');
+      toast.success(clearKey ? 'Custom API key cleared' : 'AI Auto-Reply settings saved');
     } catch {
       toast.error('Could not save settings');
     } finally {
@@ -637,6 +666,70 @@ export default function OwnerAiCopilotPage() {
                 <option value="SW">Always Swahili</option>
                 <option value="EN">Always English</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
+                Preferred AI Engine (Co-Pilot &amp; Rent Reminders)
+              </label>
+              <select
+                value={config.preferredAiProvider ?? 'AUTO'}
+                onChange={(e) =>
+                  setConfig((p) => ({ ...p, preferredAiProvider: e.target.value }))
+                }
+                className="w-full rounded-xl px-3.5 py-2.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+              >
+                <option value="AUTO">Auto (Platform Best Available)</option>
+                <option value="GEMINI">Google Gemini</option>
+                <option value="OPENAI">ChatGPT (OpenAI)</option>
+                <option value="DEEPSEEK">DeepSeek AI</option>
+                <option value="CLAUDE">Anthropic Claude</option>
+                <option value="BUILTIN">NyumbaLink Built-in Smart AI</option>
+              </select>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-gray-800 dark:text-gray-200">
+                  Optional: Bring Your Own AI Key (Encrypted)
+                </span>
+                {config.hasByokKey && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                    Key Active ({config.byokKeyMasked})
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  value={config.byokProvider ?? ''}
+                  onChange={(e) =>
+                    setConfig((p) => ({ ...p, byokProvider: e.target.value || null }))
+                  }
+                  className="rounded-lg px-2.5 py-2 text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700"
+                >
+                  <option value="">Use Platform AI (No personal key)</option>
+                  <option value="GEMINI">My Gemini Key</option>
+                  <option value="OPENAI">My OpenAI (ChatGPT) Key</option>
+                  <option value="DEEPSEEK">My DeepSeek Key</option>
+                  <option value="CLAUDE">My Claude (Anthropic) Key</option>
+                </select>
+                <input
+                  type="password"
+                  value={byokApiKeyInput}
+                  onChange={(e) => setByokApiKeyInput(e.target.value)}
+                  placeholder={config.hasByokKey ? 'Enter new key to replace...' : 'Paste personal API key...'}
+                  className="rounded-lg px-2.5 py-2 text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700"
+                />
+              </div>
+              {config.hasByokKey && (
+                <button
+                  type="button"
+                  onClick={() => void saveConfig(true)}
+                  className="text-[11px] font-semibold text-rose-600 hover:underline"
+                >
+                  Remove saved personal API key
+                </button>
+              )}
             </div>
 
             <div>

@@ -24,6 +24,7 @@ type Tab =
   | 'commissions'
   | 'fares'
   | 'payments'
+  | 'ai'
   | 'drivers'
   | 'payouts'
   | 'audit';
@@ -37,6 +38,7 @@ export default function SuperAdminPage() {
   const [commissions, setCommissions] = useState<any[]>([]);
   const [vehicleTypes, setVehicleTypes] = useState<any[]>([]);
   const [providers, setProviders] = useState<any[]>([]);
+  const [aiProviders, setAiProviders] = useState<any[]>([]);
   const [drivers, setDrivers] = useState<any[]>([]);
   const [payouts, setPayouts] = useState<any[]>([]);
   const [settings, setSettings] = useState<any[]>([]);
@@ -60,11 +62,12 @@ export default function SuperAdminPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [ov, cm, vt, pp, dr, po, st, au] = await Promise.all([
+      const [ov, cm, vt, pp, aiRes, dr, po, st, au] = await Promise.all([
         apiService.superAdminOverview(),
         apiService.superAdminCommissions(),
         apiService.superAdminVehicleTypes(),
         apiService.superAdminPaymentProviders(),
+        apiService.superAdminAiProviders(),
         apiService.superAdminDrivers(),
         apiService.superAdminPayouts(),
         apiService.superAdminSettings(),
@@ -74,6 +77,7 @@ export default function SuperAdminPage() {
       setCommissions(cm.data.rules ?? []);
       setVehicleTypes(vt.data.vehicleTypes ?? []);
       setProviders(pp.data.providers ?? []);
+      setAiProviders(aiRes.data.providers ?? []);
       setDrivers(dr.data.drivers ?? []);
       setPayouts(po.data.payouts ?? []);
       setSettings(st.data.settings ?? []);
@@ -221,6 +225,7 @@ export default function SuperAdminPage() {
     { id: 'commissions', label: 'Commission', icon: Percent },
     { id: 'fares', label: 'Vehicles & Fares', icon: Car },
     { id: 'payments', label: 'Payments (AzamPay)', icon: CreditCard },
+    { id: 'ai', label: 'AI Models', icon: Settings },
     { id: 'drivers', label: 'Drivers', icon: Users },
     { id: 'payouts', label: 'Payouts & Settings', icon: Wallet },
     { id: 'audit', label: 'Audit Log', icon: History },
@@ -575,6 +580,76 @@ export default function SuperAdminPage() {
                       }`}
                     >
                       {p.isEnabled ? 'Enabled' : 'Disabled'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'ai' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs text-gray-700 dark:text-gray-300">
+                Enable or disable which AI models customers and owners can pick in Ask Nyumba, Owner Co-Pilot, Settings, and Rent Reminders. Server API keys are set in Render Environment Variables (<code className="font-mono">GEMINI_API_KEY</code>, <code className="font-mono">OPENAI_API_KEY</code>, <code className="font-mono">DEEPSEEK_API_KEY</code>, <code className="font-mono">ANTHROPIC_API_KEY</code>). Owners can also enter their own encrypted key.
+              </div>
+              {aiProviders.map((ai) => (
+                <div
+                  key={ai.id}
+                  className="p-5 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-bold">{ai.displayName}</h3>
+                      {ai.isDefault && (
+                        <span className="px-2 py-0.5 text-xs rounded-full bg-indigo-100 text-indigo-700 font-semibold">
+                          Default
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 text-[10px] rounded-full font-bold ${
+                          ai.hasServerKey
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {ai.provider === 'BUILTIN'
+                          ? 'Built-in Ready'
+                          : ai.hasServerKey
+                          ? 'Server Key Connected'
+                          : 'No Server Key (.env)'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Model: <span className="font-mono">{ai.modelName}</span> · {ai.description}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={async () => {
+                        await apiService.superAdminUpdateAiProvider(ai.provider, {
+                          isDefault: true,
+                          isEnabled: true,
+                        });
+                        toast.success(`${ai.displayName} set as default`);
+                        void loadAll();
+                      }}
+                      className="px-3 py-1.5 rounded-xl border text-xs font-semibold hover:bg-gray-50 dark:hover:bg-gray-800"
+                    >
+                      Set Default
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await apiService.superAdminUpdateAiProvider(ai.provider, {
+                          isEnabled: !ai.isEnabled,
+                        });
+                        toast.success(`Updated ${ai.displayName}`);
+                        void loadAll();
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                        ai.isEnabled ? 'bg-emerald-600 text-white' : 'bg-gray-300 text-gray-800'
+                      }`}
+                    >
+                      {ai.isEnabled ? 'Enabled' : 'Disabled'}
                     </button>
                   </div>
                 </div>
